@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/premium.css') }}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — VeriDocs AI</title>
+
+
+<script>window.APP_BASE = "{{ script_name }}";</script>
+<script>
+// VeriDocs AI — Global JavaScript
+
+// ============================================================
+// PROXY BASE PATH FIX
+// Detects the CloudFront/nginx proxy prefix automatically.
+// When running at /code/ports/5000/*, all Flask links like
+// /auth/login must become /code/ports/5000/auth/login.
+// ============================================================
+(function() {
+  // Calculate the app base path from current URL
+  // e.g. pathname = /code/ports/5000/   →  base = /code/ports/5000
+  //      pathname = /                   →  base = (empty)
+  var knownRoutes = [
+    '/auth/', '/api/', '/dashboard', '/services', '/application',
+    '/demo', '/csstest', '/logout', '/static/'
+  ];
+  var pathname = window.location.pathname;
+  var base = '';
+
+  // Find where the Flask app routes begin
+  for (var i = 0; i < knownRoutes.length; i++) {
+    var idx = pathname.indexOf(knownRoutes[i]);
+    if (idx > 0) {
+      base = pathname.substring(0, idx);
+      break;
+    }
+  }
+  // Also handle root landing page: /code/ports/5000/
+  if (!base && pathname !== '/') {
+    // Strip trailing slash segments until we hit a port pattern
+    var m = pathname.match(/^(\/code\/ports\/\d+)/);
+    if (m) base = m[1];
+  }
+
+  // Store globally so other scripts can use it
+  window.APP_BASE = base;
+
+  // Fix all <a href="/..."> links on page load
+  function fixLinks() {
+    if (!base) return;
+    document.querySelectorAll('a[href]').forEach(function(a) {
+      var href = a.getAttribute('href');
+      if (href && href.startsWith('/') && !href.startsWith(base)) {
+        a.setAttribute('href', base + href);
+      }
+    });
+    document.querySelectorAll('form[action]').forEach(function(f) {
+      var action = f.getAttribute('action');
+      if (action && action.startsWith('/') && !action.startsWith(base)) {
+        f.setAttribute('action', base + action);
+      }
+    });
+  }
+
+  // Run immediately and again after DOM loads
+  fixLinks();
+  document.addEventListener('DOMContentLoaded', fixLinks);
+
+  // Override fetch to fix API paths
+  var _fetch = window.fetch;
+  window.fetch = function(url, opts) {
+    if (base && typeof url === 'string' && url.startsWith('/') && !url.startsWith(base)) {
+      url = base + url;
+    }
+    return _fetch.call(this, url, opts);
+  };
+
+  // Override window.location navigation
+  var _assign = window.location.assign.bind(window.location);
+  var _replace = window.location.replace.bind(window.location);
+
+  // Fix location.href setter via a navigation interceptor on click
+  // (Cannot override location.href directly in all browsers)
+  document.addEventListener('click', function(e) {
+    if (!base) return;
+    var el = e.target.closest('a[href]');
+    if (!el) return;
+    var href = el.getAttribute('href');
+    if (href && href.startsWith('/') && !href.startsWith(base) &&
+        !href.startsWith('#') && !href.startsWith('http')) {
+      e.preventDefault();
+      window.location.href = base + href;
+    }
+  }, true);
+
+})();
+
+// Helper: build a URL with the proxy base prefix
+function appUrl(path) {
+  var base = window.APP_BASE || '';
+  if (!path.startsWith('/')) path = '/' + path;
+  return base + path;
+}
+
+// ============================================================
+// MAIN APP LOGIC
+// ============================================================
+document.addEventListener('DOMContentLoaded', function() {
+  // Mobile menu toggle
+  var menuToggle = document.getElementById('menu-toggle');
+  var navMenu = document.getElementById('nav-menu');
+  if (menuToggle && navMenu) {
+    menuToggle.addEventListener('click', function() {
+      navMenu.classList.toggle('open');
+    });
+  }
+
+  // Auto-dismiss flash messages
+  document.querySelectorAll('.flash-message').forEach(function(el) {
+    setTimeout(function() {
+      el.style.transition = 'opacity 0.5s';
+      el.style.opacity = '0';
+      setTimeout(function() { el.remove(); }, 500);
+    }, 4000);
+  });
+
+  // Smooth scroll for anchor links
+  document.querySelectorAll('a[href^="#"]').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      var target = document.querySelector(a.getAttribute('href'));
+      if (target) { e.preventDefault(); target.scrollIntoView({ behavior: 'smooth' }); }
+    });
+  });
+});
+
+// Shared fetch helper
+async function apiFetch(url, options) {
+  options = options || {};
+  var defaults = {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+  };
+  if (options.body && typeof options.body !== 'string' && !(options.body instanceof FormData)) {
+    options.body = JSON.stringify(options.body);
+  }
+  if (options.body instanceof FormData && options.headers) {
+    delete options.headers['Content-Type'];
+  }
+  // fetch is already patched above to prepend base
+  var res = await fetch(url, Object.assign({}, defaults, options));
+  if (res && res.status === 401) {
+    window.location.href = appUrl('/auth/login');
+    return null;
+  }
+  return res;
+}
+
+function showNotification(message, type) {
+  type = type || 'info';
+  var existing = document.querySelector('.inline-notification');
+  if (existing) existing.remove();
+  var el = document.createElement('div');
+  el.className = 'inline-notification';
+  el.style.cssText = 'position:fixed;top:80px;right:20px;z-index:9999;padding:0.875rem 1.25rem;border-radius:8px;font-size:0.9rem;max-width:380px;box-shadow:0 4px 20px rgba(0,0,0,0.15);animation:fadeIn 0.3s ease;';
+  var colors = {
+    success: ['#dcfce7','#166534'],
+    error:   ['#fee2e2','#991b1b'],
+    info:    ['#eef2ff','#4338ca'],
+    warning: ['#fff7ed','#92400e']
+  };
+  var c = colors[type] || colors.info;
+  el.style.background = c[0];
+  el.style.color = c[1];
+  el.textContent = message;
+  document.body.appendChild(el);
+  setTimeout(function() {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.5s';
+    setTimeout(function() { el.remove(); }, 500);
+  }, 4000);
+}
+
+</script>
+</head>
+<body class="app-body">
+<div class="app-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand"><a href="/" class="nav-brand"><div class="logo-mark">V</div><span>VeriDocs <span class="brand-ai">AI</span></span></a></div>
+    <nav class="sidebar-nav">
+      <a href="/dashboard" class="nav-item active">🏠 Dashboard</a>
+      <a href="/services" class="nav-item">📋 Services</a>
+      <a href="/demo" class="nav-item">🎬 Live Demo</a>
+      <a href="/logout" class="nav-item nav-logout">🚪 Sign Out</a>
+    </nav>
+      <div style="padding:0 0.75rem 1rem;margin-top:auto;border-top:1px solid var(--border);padding-top:1rem;">
+      <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode" style="width:100%;border-radius:10px;gap:.6rem;font-size:.85rem;font-weight:600;">
+        <span id="theme-icon">🌙</span> <span id="theme-label">Dark Mode</span>
+      </button>
+    </div>
+  </aside>
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1>Welcome back, <span id="username-display">{{ username }}</span></h1>
+        <p>Manage your government document applications</p>
+      </div>
+      <a href="/services" class="btn btn-primary">+ New Application</a>
+    </div>
+
+    <div class="stats-grid" id="stats-grid">
+      <div class="stat-card"><div class="stat-icon">📝</div><div class="stat-info"><span class="stat-val" id="stat-draft">0</span><span class="stat-lbl">Drafts</span></div></div>
+      <div class="stat-card warning"><div class="stat-icon">⚠️</div><div class="stat-info"><span class="stat-val" id="stat-corrections">0</span><span class="stat-lbl">Need Corrections</span></div></div>
+      <div class="stat-card success"><div class="stat-icon">✅</div><div class="stat-info"><span class="stat-val" id="stat-complete">0</span><span class="stat-lbl">Completed</span></div></div>
+      <div class="stat-card info"><div class="stat-icon">📤</div><div class="stat-info"><span class="stat-val" id="stat-submitted">0</span><span class="stat-lbl">Submitted</span></div></div>
+    </div>
+
+    <div class="section-header">
+      <h2>Your Applications</h2>
+    </div>
+    <div id="applications-list" class="applications-list">
+      <div class="loading">Loading applications…</div>
+    </div>
+  </main>
+</div>
+<script>
+async function loadDashboard() {
+  const res = await fetch((window.APP_BASE||'') + '/api/dashboard');
+  if (!res.ok) { window.location.href = (window.APP_BASE||'') + '/auth/login'; return; }
+  const data = await res.json();
+  document.getElementById('username-display').textContent = data.username || '';
+  document.getElementById('stat-draft').textContent = data.summary.draft || 0;
+  document.getElementById('stat-corrections').textContent = data.summary.awaiting_corrections || 0;
+  document.getElementById('stat-complete').textContent = data.summary.completed || 0;
+  document.getElementById('stat-submitted').textContent = data.summary.submitted || 0;
+
+  const list = document.getElementById('applications-list');
+  if (!data.applications.length) {
+    list.innerHTML = '<div class="empty-state"><p>No applications yet.</p><a href="/services" class="btn btn-primary">Start Your First Application</a></div>';
+    return;
+  }
+  list.innerHTML = data.applications.map(app => `
+    <div class="app-card">
+      <div class="app-info">
+        <div class="app-service">${app.service_type.replace(/_/g,' ').toUpperCase()}</div>
+        <div class="app-type">${app.application_type.replace(/_/g,' ')}</div>
+        <div class="app-meta">Updated: ${app.updated_at ? app.updated_at.substring(0,10) : 'N/A'}</div>
+      </div>
+      <div class="app-status">
+        <span class="status-badge status-${app.status}">${app.status.replace(/_/g,' ')}</span>
+        <span class="stage-badge">${app.pipeline_stage}</span>
+      </div>
+      <div class="app-actions">
+        ${getAppActions(app)}
+      </div>
+    </div>
+  `).join('');
+}
+
+function getAppActions(app) {
+  const id = app.id;
+  const stage = app.pipeline_stage;
+  const status = app.status;
+  if (status === 'completed' || status === 'submitted') {
+    return `<a href="/application/${id}/tracking" class="btn btn-sm btn-outline">View Receipt</a>`;
+  }
+  if (status === 'awaiting_corrections') {
+    return `<a href="/application/${id}/corrections" class="btn btn-sm btn-warning">Resolve Issues</a>`;
+  }
+  if (status === 'ready_for_review' || status === 'ready_for_submission') {
+    return `<a href="/application/${id}/submit" class="btn btn-sm btn-primary">Review &amp; Submit</a>`;
+  }
+  if (stage === 'INTAKE' || status === 'draft') {
+    return `<a href="/application/${id}/upload" class="btn btn-sm btn-primary">Upload Documents →</a>`;
+  }
+  if (stage === 'FORM_AUTOFILL' || status === 'ready_for_review') {
+    return `<a href="/application/${id}/autofill" class="btn btn-sm btn-primary">Review Form →</a>`;
+  }
+  return `<a href="/application/${id}/verify" class="btn btn-sm btn-primary">View Verification</a>
+          <a href="/application/${id}/tracking" class="btn btn-sm btn-outline">Track</a>`;
+}
+
+loadDashboard();
+</script>
+<script src="{{ url_for('static', filename='js/premium.js') }}"></script>
+<script>
+/* VeriDocs AI — Theme Toggle */
+(function(){
+  if (localStorage.getItem('vd-theme') === 'light') document.body.classList.add('light-mode');
+})();
+function updateToggleUI() {
+  var isLight = document.body.classList.contains('light-mode');
+  var icon  = document.getElementById('theme-icon');
+  var label = document.getElementById('theme-label');
+  if (icon)  icon.textContent  = isLight ? '☀️' : '🌙';
+  if (label) label.textContent = isLight ? 'Light Mode' : 'Dark Mode';
+}
+function toggleTheme() {
+  document.body.classList.toggle('light-mode');
+  localStorage.setItem('vd-theme', document.body.classList.contains('light-mode') ? 'light' : 'dark');
+  updateToggleUI();
+}
+document.addEventListener('DOMContentLoaded', updateToggleUI);
+</script>
+</body>
+</html>

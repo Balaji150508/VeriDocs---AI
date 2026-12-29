@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/premium.css') }}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Submission Gateway — VeriDocs AI</title>
+<style>
+.gateway-container { max-width: 800px; }
+.gateway-card { background: var(--bg-raised); border-radius: var(--radius-lg); padding: 2rem; box-shadow: var(--shadow-lg); }
+.gateway-header { background: var(--gradient); color: white; border-radius: var(--radius-md); padding: 1.5rem; margin-bottom: 2rem; display: flex; align-items: center; gap: 1rem; }
+.gateway-logo { font-size: 2.5rem; }
+.gateway-name { font-size: 1.1rem; font-weight: 700; }
+.gateway-subtitle { font-size: 0.875rem; opacity: 0.85; }
+.checklist { margin: 1.5rem 0; }
+.checklist-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid #f1f5f9; font-size: 0.9rem; }
+.check-icon { font-size: 1.1rem; flex-shrink: 0; }
+.hash-box { background: #0a0f1e; color: #4ade80; font-family: monospace; font-size: 0.75rem; padding: 0.75rem 1rem; border-radius: var(--radius-sm); word-break: break-all; margin: 0.5rem 0; }
+.submit-section { text-align: center; margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
+.submit-section .btn-primary { font-size: 1.1rem; padding: 0.875rem 2rem; min-width: 220px; }
+.success-panel { background: var(--bg-raised); border-radius: var(--radius-lg); padding: 3rem 2rem; text-align: center; box-shadow: var(--shadow-lg); display: none; }
+.arn-display { background: var(--gradient); color: white; border-radius: var(--radius-md); padding: 1.5rem; margin: 1.5rem 0; font-family: monospace; font-size: 1.3rem; font-weight: 700; letter-spacing: 0.1em; }
+.disclaimer-box { background: var(--bg-raised)beb; border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius-sm); padding: 0.75rem 1rem; font-size: 0.8rem; color: #92400e; margin-top: 1rem; }
+</style>
+
+
+<script>window.APP_BASE = "{{ script_name }}";</script>
+<script>
+// VeriDocs AI — Global JavaScript
+
+// ============================================================
+// PROXY BASE PATH FIX
+// Detects the CloudFront/nginx proxy prefix automatically.
+// When running at /code/ports/5000/*, all Flask links like
+// /auth/login must become /code/ports/5000/auth/login.
+// ============================================================
+(function() {
+  // Calculate the app base path from current URL
+  // e.g. pathname = /code/ports/5000/   →  base = /code/ports/5000
+  //      pathname = /                   →  base = (empty)
+  var knownRoutes = [
+    '/auth/', '/api/', '/dashboard', '/services', '/application',
+    '/demo', '/csstest', '/logout', '/static/'
+  ];
+  var pathname = window.location.pathname;
+  var base = '';
+
+  // Find where the Flask app routes begin
+  for (var i = 0; i < knownRoutes.length; i++) {
+    var idx = pathname.indexOf(knownRoutes[i]);
+    if (idx > 0) {
+      base = pathname.substring(0, idx);
+      break;
+    }
+  }
+  // Also handle root landing page: /code/ports/5000/
+  if (!base && pathname !== '/') {
+    // Strip trailing slash segments until we hit a port pattern
+    var m = pathname.match(/^(\/code\/ports\/\d+)/);
+    if (m) base = m[1];
+  }
+
+  // Store globally so other scripts can use it
+  window.APP_BASE = base;
+
+  // Fix all <a href="/..."> links on page load
+  function fixLinks() {
+    if (!base) return;
+    document.querySelectorAll('a[href]').forEach(function(a) {
+      var href = a.getAttribute('href');
+      if (href && href.startsWith('/') && !href.startsWith(base)) {
+        a.setAttribute('href', base + href);
+      }
+    });
+    document.querySelectorAll('form[action]').forEach(function(f) {
+      var action = f.getAttribute('action');
+      if (action && action.startsWith('/') && !action.startsWith(base)) {
+        f.setAttribute('action', base + action);
+      }
+    });
+  }
+
+  // Run immediately and again after DOM loads
+  fixLinks();
+  document.addEventListener('DOMContentLoaded', fixLinks);
+
+  // Override fetch to fix API paths
+  var _fetch = window.fetch;
+  window.fetch = function(url, opts) {
+    if (base && typeof url === 'string' && url.startsWith('/') && !url.startsWith(base)) {
+      url = base + url;
+    }
+    return _fetch.call(this, url, opts);
+  };
+
+  // Override window.location navigation
+  var _assign = window.location.assign.bind(window.location);
+  var _replace = window.location.replace.bind(window.location);
+
+  // Fix location.href setter via a navigation interceptor on click
+  // (Cannot override location.href directly in all browsers)
+  document.addEventListener('click', function(e) {
+    if (!base) return;
+    var el = e.target.closest('a[href]');
+    if (!el) return;
+    var href = el.getAttribute('href');
+    if (href && href.startsWith('/') && !href.startsWith(base) &&
+        !href.startsWith('#') && !href.startsWith('http')) {
+      e.preventDefault();
+      window.location.href = base + href;
+    }
+  }, true);
+
+})();
+
+// Helper: build a URL with the proxy base prefix
+function appUrl(path) {
+  var base = window.APP_BASE || '';
+  if (!path.startsWith('/')) path = '/' + path;
+  return base + path;
+}
+
+// ============================================================
+// MAIN APP LOGIC
+// ============================================================
+document.addEventListener('DOMContentLoaded', function() {
+  // Mobile menu toggle
+  var menuToggle = document.getElementById('menu-toggle');
+  var navMenu = document.getElementById('nav-menu');
+  if (menuToggle && navMenu) {
+    menuToggle.addEventListener('click', function() {
+      navMenu.classList.toggle('open');
+    });
+  }
+
+  // Auto-dismiss flash messages
+  document.querySelectorAll('.flash-message').forEach(function(el) {
+    setTimeout(function() {
+      el.style.transition = 'opacity 0.5s';
+      el.style.opacity = '0';
+      setTimeout(function() { el.remove(); }, 500);
+    }, 4000);
+  });
+
+  // Smooth scroll for anchor links
+  document.querySelectorAll('a[href^="#"]').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      var target = document.querySelector(a.getAttribute('href'));
+      if (target) { e.preventDefault(); target.scrollIntoView({ behavior: 'smooth' }); }
+    });
+  });
+});
+
+// Shared fetch helper
+async function apiFetch(url, options) {
+  options = options || {};
+  var defaults = {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+  };
+  if (options.body && typeof options.body !== 'string' && !(options.body instanceof FormData)) {
+    options.body = JSON.stringify(options.body);
+  }
+  if (options.body instanceof FormData && options.headers) {
+    delete options.headers['Content-Type'];
+  }
+  // fetch is already patched above to prepend base
+  var res = await fetch(url, Object.assign({}, defaults, options));
+  if (res && res.status === 401) {
+    window.location.href = appUrl('/auth/login');
+    return null;
+  }
+  return res;
+}
+
+function showNotification(message, type) {
+  type = type || 'info';
+  var existing = document.querySelector('.inline-notification');
+  if (existing) existing.remove();
+  var el = document.createElement('div');
+  el.className = 'inline-notification';
+  el.style.cssText = 'position:fixed;top:80px;right:20px;z-index:9999;padding:0.875rem 1.25rem;border-radius:8px;font-size:0.9rem;max-width:380px;box-shadow:0 4px 20px rgba(0,0,0,0.15);animation:fadeIn 0.3s ease;';
+  var colors = {
+    success: ['#dcfce7','#166534'],
+    error:   ['#fee2e2','#991b1b'],
+    info:    ['#eef2ff','#4338ca'],
+    warning: ['#fff7ed','#92400e']
+  };
+  var c = colors[type] || colors.info;
+  el.style.background = c[0];
+  el.style.color = c[1];
+  el.textContent = message;
+  document.body.appendChild(el);
+  setTimeout(function() {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.5s';
+    setTimeout(function() { el.remove(); }, 500);
+  }, 4000);
+}
+
+</script>
+</head>
+<body class="app-body">
+<div class="app-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand"><a href="/" class="nav-brand"><div class="logo-mark">V</div><span>VeriDocs <span class="brand-ai">AI</span></span></a></div>
+    <nav class="sidebar-nav">
+      <a href="/dashboard" class="nav-item">🏠 Dashboard</a>
+      <a href="/services" class="nav-item">📋 Services</a>
+      <a href="/demo" class="nav-item">🎬 Live Demo</a>
+      <a href="/logout" class="nav-item nav-logout">🚪 Sign Out</a>
+    </nav>
+      <div style="padding:0 0.75rem 1rem;margin-top:auto;border-top:1px solid var(--border);padding-top:1rem;">
+      <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode" style="width:100%;border-radius:10px;gap:.6rem;font-size:.85rem;font-weight:600;">
+        <span id="theme-icon">🌙</span> <span id="theme-label">Dark Mode</span>
+      </button>
+    </div>
+  </aside>
+  <main class="main-content gateway-container">
+    <div class="page-header">
+      <div>
+        <h1>Submission Gateway</h1>
+        <p>Submit your verified application</p>
+      </div>
+      <a href="/application/{{ app_id }}/autofill" class="btn btn-outline btn-sm">← Review Form</a>
+    </div>
+
+    <div id="pre-submit">
+      <div class="gateway-card">
+        <div class="gateway-header">
+          <div class="gateway-logo">🏛️</div>
+          <div>
+            <div class="gateway-name" id="gateway-name">Simulated Government Gateway</div>
+            <div class="gateway-subtitle">VeriDocs AI Demo Submission — Not an official government portal</div>
+          </div>
+        </div>
+
+        <h3 style="margin-bottom:1rem;">Application Summary</h3>
+        <div id="app-summary" style="background:#f8fafc;border-radius:var(--radius-sm);padding:1rem;margin-bottom:1.5rem;font-size:0.9rem;">Loading…</div>
+
+        <h3 style="margin-bottom:0.75rem;">Document Verification Checklist</h3>
+        <div class="checklist" id="doc-checklist"><div style="color:var(--text-secondary);">Loading…</div></div>
+
+        <h3 style="margin-bottom:0.5rem;">Audit Hash (SHA-256)</h3>
+        <div class="hash-box" id="audit-hash">Computing…</div>
+
+        <div class="disclaimer-box">
+          ⚠️ <strong>Demo Only:</strong> This is a simulated submission. The reference number generated is NOT an official government application number. For real applications, use the official government portal.
+        </div>
+
+        <div class="submit-section">
+          <label style="display:flex;align-items:center;gap:0.75rem;justify-content:center;margin-bottom:1rem;cursor:pointer;">
+            <input type="checkbox" id="agree-check" onchange="document.getElementById('btn-final-submit').disabled=!this.checked">
+            <span style="font-size:0.9rem;">I understand this is a demo submission and confirm the application details are correct.</span>
+          </label>
+          <button class="btn btn-primary" id="btn-final-submit" onclick="submitToGateway()" disabled>
+            🚀 Submit to Simulated Gateway
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="success-panel" id="success-panel">
+      <div style="font-size:4rem;">🎉</div>
+      <h2 style="color:var(--success);margin:0.5rem 0;">Application Submitted!</h2>
+      <p style="color:var(--text-secondary);">Your application has been submitted to the simulated gateway.</p>
+      <div class="arn-display" id="arn-display">ARN-2026-IN-XXXX</div>
+      <p style="font-size:0.85rem;color:var(--text-secondary);">Application Reference Number</p>
+      <div class="disclaimer-box" style="max-width:500px;margin:1rem auto;">
+        This is a simulated reference number generated by VeriDocs AI. It is NOT an official government application number.
+      </div>
+      <div style="margin-top:2rem;display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;">
+        <a href="#" id="btn-download-receipt" class="btn btn-primary">⬇️ Download PDF Receipt</a>
+        <a href="/application/{{ app_id }}/tracking" class="btn btn-outline">📊 Track Application</a>
+        <a href="/dashboard" class="btn btn-outline">← Dashboard</a>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+const APP_ID = {{ app_id }};
+
+const GATEWAY_NAMES = {
+  passport: '🛂 Passport Seva — Simulated Gateway',
+  aadhaar: '🪪 UIDAI Aadhaar — Simulated Gateway',
+  pan: '💳 Income Tax Department — Simulated Gateway',
+  voter: '🗳️ Election Commission — Simulated Gateway',
+  driving_license: '🚗 Parivahan — Simulated Gateway',
+};
+
+async function loadSubmissionPage() {
+  const res = await fetch(`/api/applications/${APP_ID}`);
+  if (!res.ok) return;
+  const app = await res.json();
+  const service = app.service_type || 'passport';
+  document.getElementById('gateway-name').textContent = GATEWAY_NAMES[service] || 'Simulated Gateway';
+  const fd = app.form_data || {};
+  document.getElementById('app-summary').innerHTML = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;">
+      <div><strong>Service:</strong> ${service.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}</div>
+      <div><strong>Type:</strong> ${(app.application_type||'').replace(/_/g,' ')}</div>
+      <div><strong>Applicant:</strong> ${fd.full_name || fd.name || 'Demo Applicant'}</div>
+      <div><strong>Status:</strong> <span style="color:var(--success);font-weight:600;">${app.status}</span></div>
+    </div>
+  `;
+  const docRes = await fetch(`/api/applications/${APP_ID}/documents`);
+  const docs = docRes.ok ? await docRes.json() : [];
+  document.getElementById('doc-checklist').innerHTML = docs.length ?
+    docs.map(d => `<div class="checklist-item"><span class="check-icon">✅</span><span>${d.original_filename} — <em style="color:var(--text-secondary)">${d.document_category}</em></span></div>`).join('') :
+    '<div class="checklist-item" style="color:var(--text-secondary);">No documents found</div>';
+  const dataStr = JSON.stringify({app_id: APP_ID, applicant: fd.full_name, service, ts: new Date().toISOString()});
+  document.getElementById('audit-hash').textContent = 'sha256:' + await sha256(dataStr);
+}
+
+async function sha256(message) {
+  const msgBuffer = new TextEncoder().encode(message);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map(b => b.toString(16).padStart(2,'0')).join('');
+}
+
+async function submitToGateway() {
+  const btn = document.getElementById('btn-final-submit');
+  btn.disabled = true;
+  btn.textContent = '⏳ Submitting to gateway…';
+  const res = await fetch(`/api/applications/${APP_ID}/submit`, { method: 'POST' });
+  const data = await res.json();
+  if (data.status === 'completed' || data.gateway) {
+    const ref = (data.gateway && data.gateway.reference_number) || 'ARN-2026-IN-DEMO';
+    document.getElementById('pre-submit').style.display = 'none';
+    document.getElementById('success-panel').style.display = 'block';
+    document.getElementById('arn-display').textContent = ref;
+    document.getElementById('btn-download-receipt').href = `/api/applications/${APP_ID}/receipt`;
+    document.getElementById('success-panel').scrollIntoView({ behavior: 'smooth' });
+  } else {
+    btn.disabled = false;
+    btn.textContent = '🚀 Submit to Simulated Gateway';
+    alert('Submission failed: ' + (data.message || 'Please try again'));
+  }
+}
+
+loadSubmissionPage();
+</script>
+<script src="{{ url_for('static', filename='js/premium.js') }}"></script>
+<script>
+/* VeriDocs AI — Theme Toggle */
+(function(){
+  if (localStorage.getItem('vd-theme') === 'light') document.body.classList.add('light-mode');
+})();
+function updateToggleUI() {
+  var isLight = document.body.classList.contains('light-mode');
+  var icon  = document.getElementById('theme-icon');
+  var label = document.getElementById('theme-label');
+  if (icon)  icon.textContent  = isLight ? '☀️' : '🌙';
+  if (label) label.textContent = isLight ? 'Light Mode' : 'Dark Mode';
+}
+function toggleTheme() {
+  document.body.classList.toggle('light-mode');
+  localStorage.setItem('vd-theme', document.body.classList.contains('light-mode') ? 'light' : 'dark');
+  updateToggleUI();
+}
+document.addEventListener('DOMContentLoaded', updateToggleUI);
+</script>
+</body>
+</html>

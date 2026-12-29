@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Sign In — VeriDocs AI{% endblock %}
+
+{% block content %}
+<div style="min-height:calc(100vh - 64px);display:flex;align-items:center;justify-content:center;background:var(--gradient);padding:2rem;">
+  <div style="width:100%;max-width:420px;animation:slideUp 0.4s ease;">
+
+    <!-- Card -->
+    <div class="card" style="border-radius:20px;padding:2.5rem;">
+
+      <!-- Logo -->
+      <div style="text-align:center;margin-bottom:2rem;">
+        <svg width="52" height="52" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" style="margin:0 auto 1rem;">
+          <rect width="32" height="32" rx="8" fill="url(#loginGrad)"/>
+          <path d="M8 10h16v2H8zm0 5h12v2H8zm0 5h10v2H8z" fill="white" opacity="0.9"/>
+          <circle cx="23" cy="22" r="4" fill="white" opacity="0.95"/>
+          <path d="M21.5 22l1 1 2-2" stroke="url(#loginGrad)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <defs>
+            <linearGradient id="loginGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#1e3a5f"/><stop offset="0.5" stop-color="#4f46e5"/><stop offset="1" stop-color="#7c3aed"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <h1 style="font-size:1.3rem;font-weight:800;color:var(--text-primary);">Sign in to VeriDocs AI</h1>
+        <p style="font-size:0.85rem;color:var(--text-secondary);margin-top:4px;">Access your verification dashboard</p>
+      </div>
+
+      <!-- Demo Credentials -->
+      <div class="alert alert-info" style="margin-bottom:1.5rem;font-size:0.82rem;">
+        <div>
+          <strong>Demo Account:</strong><br>
+          Email: <code>demo@veridocs.ai</code><br>
+          Password: <code>Demo@1234</code>
+        </div>
+      </div>
+
+      <!-- Form -->
+      <form method="POST" action="{{ url_for('auth.login') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+
+        <div class="form-group">
+          <label class="form-label" for="email">Email Address <span class="required">*</span></label>
+          <input type="email" id="email" name="email" class="form-control" placeholder="you@example.com" required autocomplete="email" value="{{ request.form.get('email', '') }}">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="password">Password <span class="required">*</span></label>
+          <input type="password" id="password" name="password" class="form-control" placeholder="Enter your password" required autocomplete="current-password">
+        </div>
+
+        {% if error %}
+        <div class="alert alert-danger" style="margin-bottom:1rem;">{{ error }}</div>
+        {% endif %}
+
+        <button type="submit" class="btn btn-primary w-full" style="margin-top:0.5rem;padding:0.75rem;">
+          Sign In →
+        </button>
+      </form>
+
+      <div style="text-align:center;margin-top:1.5rem;font-size:0.85rem;color:var(--text-secondary);">
+        Don't have an account? <a href="{{ url_for('auth.register_page') }}" style="font-weight:600;">Create one free</a>
+      </div>
+    </div>
+
+    <div style="text-align:center;margin-top:1rem;font-size:0.75rem;color:rgba(255,255,255,0.65);">
+      VeriDocs AI is a demonstration platform. Not an official government portal.
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block footer %}{% endblock %}

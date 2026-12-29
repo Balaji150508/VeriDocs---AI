@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/premium.css') }}">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VeriDocs AI — Government Applications, Verified Before Submission</title>
+
+
+<script>window.APP_BASE = "{{ script_name }}";</script>
+<script>
+// VeriDocs AI — Global JavaScript
+
+// ============================================================
+// PROXY BASE PATH FIX
+// Detects the CloudFront/nginx proxy prefix automatically.
+// When running at /code/ports/5000/*, all Flask links like
+// /auth/login must become /code/ports/5000/auth/login.
+// ============================================================
+(function() {
+  // Calculate the app base path from current URL
+  // e.g. pathname = /code/ports/5000/   →  base = /code/ports/5000
+  //      pathname = /                   →  base = (empty)
+  var knownRoutes = [
+    '/auth/', '/api/', '/dashboard', '/services', '/application',
+    '/demo', '/csstest', '/logout', '/static/'
+  ];
+  var pathname = window.location.pathname;
+  var base = '';
+
+  // Find where the Flask app routes begin
+  for (var i = 0; i < knownRoutes.length; i++) {
+    var idx = pathname.indexOf(knownRoutes[i]);
+    if (idx > 0) {
+      base = pathname.substring(0, idx);
+      break;
+    }
+  }
+  // Also handle root landing page: /code/ports/5000/
+  if (!base && pathname !== '/') {
+    // Strip trailing slash segments until we hit a port pattern
+    var m = pathname.match(/^(\/code\/ports\/\d+)/);
+    if (m) base = m[1];
+  }
+
+  // Store globally so other scripts can use it
+  window.APP_BASE = base;
+
+  // Fix all <a href="/..."> links on page load
+  function fixLinks() {
+    if (!base) return;
+    document.querySelectorAll('a[href]').forEach(function(a) {
+      var href = a.getAttribute('href');
+      if (href && href.startsWith('/') && !href.startsWith(base)) {
+        a.setAttribute('href', base + href);
+      }
+    });
+    document.querySelectorAll('form[action]').forEach(function(f) {
+      var action = f.getAttribute('action');
+      if (action && action.startsWith('/') && !action.startsWith(base)) {
+        f.setAttribute('action', base + action);
+      }
+    });
+  }
+
+  // Run immediately and again after DOM loads
+  fixLinks();
+  document.addEventListener('DOMContentLoaded', fixLinks);
+
+  // Override fetch to fix API paths
+  var _fetch = window.fetch;
+  window.fetch = function(url, opts) {
+    if (base && typeof url === 'string' && url.startsWith('/') && !url.startsWith(base)) {
+      url = base + url;
+    }
+    return _fetch.call(this, url, opts);
+  };
+
+  // Override window.location navigation
+  var _assign = window.location.assign.bind(window.location);
+  var _replace = window.location.replace.bind(window.location);
+
+  // Fix location.href setter via a navigation interceptor on click
+  // (Cannot override location.href directly in all browsers)
+  document.addEventListener('click', function(e) {
+    if (!base) return;
+    var el = e.target.closest('a[href]');
+    if (!el) return;
+    var href = el.getAttribute('href');
+    if (href && href.startsWith('/') && !href.startsWith(base) &&
+        !href.startsWith('#') && !href.startsWith('http')) {
+      e.preventDefault();
+      window.location.href = base + href;
+    }
+  }, true);
+
+})();
+
+// Helper: build a URL with the proxy base prefix
+function appUrl(path) {
+  var base = window.APP_BASE || '';
+  if (!path.startsWith('/')) path = '/' + path;
+  return base + path;
+}
+
+// ============================================================
+// MAIN APP LOGIC
+// ============================================================
+document.addEventListener('DOMContentLoaded', function() {
+  // Mobile menu toggle
+  var menuToggle = document.getElementById('menu-toggle');
+  var navMenu = document.getElementById('nav-menu');
+  if (menuToggle && navMenu) {
+    menuToggle.addEventListener('click', function() {
+      navMenu.classList.toggle('open');
+    });
+  }
+
+  // Auto-dismiss flash messages
+  document.querySelectorAll('.flash-message').forEach(function(el) {
+    setTimeout(function() {
+      el.style.transition = 'opacity 0.5s';
+      el.style.opacity = '0';
+      setTimeout(function() { el.remove(); }, 500);
+    }, 4000);
+  });
+
+  // Smooth scroll for anchor links
+  document.querySelectorAll('a[href^="#"]').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      var target = document.querySelector(a.getAttribute('href'));
+      if (target) { e.preventDefault(); target.scrollIntoView({ behavior: 'smooth' }); }
+    });
+  });
+});
+
+// Shared fetch helper
+async function apiFetch(url, options) {
+  options = options || {};
+  var defaults = {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+  };
+  if (options.body && typeof options.body !== 'string' && !(options.body instanceof FormData)) {
+    options.body = JSON.stringify(options.body);
+  }
+  if (options.body instanceof FormData && options.headers) {
+    delete options.headers['Content-Type'];
+  }
+  // fetch is already patched above to prepend base
+  var res = await fetch(url, Object.assign({}, defaults, options));
+  if (res && res.status === 401) {
+    window.location.href = appUrl('/auth/login');
+    return null;
+  }
+  return res;
+}
+
+function showNotification(message, type) {
+  type = type || 'info';
+  var existing = document.querySelector('.inline-notification');
+  if (existing) existing.remove();
+  var el = document.createElement('div');
+  el.className = 'inline-notification';
+  el.style.cssText = 'position:fixed;top:80px;right:20px;z-index:9999;padding:0.875rem 1.25rem;border-radius:8px;font-size:0.9rem;max-width:380px;box-shadow:0 4px 20px rgba(0,0,0,0.15);animation:fadeIn 0.3s ease;';
+  var colors = {
+    success: ['#dcfce7','#166534'],
+    error:   ['#fee2e2','#991b1b'],
+    info:    ['#eef2ff','#4338ca'],
+    warning: ['#fff7ed','#92400e']
+  };
+  var c = colors[type] || colors.info;
+  el.style.background = c[0];
+  el.style.color = c[1];
+  el.textContent = message;
+  document.body.appendChild(el);
+  setTimeout(function() {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.5s';
+    setTimeout(function() { el.remove(); }, 500);
+  }, 4000);
+}
+
+</script>
+</head>
+<body class="landing">
+
+<nav class="navbar">
+  <div class="nav-container">
+    <a href="/" class="nav-brand">
+      <div class="logo-mark">V</div>
+      <span>VeriDocs <span class="brand-ai">AI</span></span>
+    </a>
+    <ul class="nav-links">
+      <li><a href="/#services">Services</a></li>
+      <li><a href="/#how-it-works">How It Works</a></li>
+      <li><a href="/#about">About</a></li>
+    </ul>
+    <div class="nav-actions"><button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode">🌙</button>
+      <a href="/auth/login" class="btn btn-ghost">Sign In</a>
+      <a href="/auth/register" class="btn btn-primary">Get Started</a>
+    </div>
+  </div>
+</nav>
+
+<section class="hero">
+  <div class="hero-content">
+    <div class="hero-badge">AI-Powered Document Verification</div>
+    <h1 class="hero-title">Government Applications,<br><span class="gradient-text">Verified Before Submission.</span></h1>
+    <p class="hero-subtitle">One intelligent platform to prepare applications, verify documents, resolve discrepancies, and track your government service applications — before you submit.</p>
+    <div class="hero-cta">
+      <a href="/auth/register" class="btn btn-primary btn-lg">Start Your Application</a>
+      <a href="/#services" class="btn btn-outline btn-lg">Explore Services</a>
+    </div>
+    <div class="hero-stats">
+      <div class="stat"><span class="stat-number">9</span><span class="stat-label">AI Agents</span></div>
+      <div class="stat"><span class="stat-number">5</span><span class="stat-label">Gov Services</span></div>
+      <div class="stat"><span class="stat-number">100%</span><span class="stat-label">Verified</span></div>
+    </div>
+  </div>
+  <div class="hero-visual">
+    <div class="pipeline-card">
+      <div class="pipeline-title">AI Verification Pipeline</div>
+      <div class="pipeline-steps">
+        <div class="p-step active"><div class="p-dot"></div><span>Ingest &amp; Parse</span><div class="p-status done">✓</div></div>
+        <div class="p-step active"><div class="p-dot"></div><span>Quality Check</span><div class="p-status done">✓</div></div>
+        <div class="p-step active"><div class="p-dot"></div><span>Identity Validation</span><div class="p-status done">✓</div></div>
+        <div class="p-step warn"><div class="p-dot"></div><span>Cross-Doc Match</span><div class="p-status warn">⚠</div></div>
+        <div class="p-step"><div class="p-dot"></div><span>Self-Healing</span><div class="p-status pend">…</div></div>
+        <div class="p-step"><div class="p-dot"></div><span>Form Autofill</span><div class="p-status pend">…</div></div>
+        <div class="p-step"><div class="p-dot"></div><span>Gateway Submit</span><div class="p-status pend">…</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="services-section" id="services">
+  <div class="container">
+    <div class="section-header">
+      <h2>Five Government Services</h2>
+      <p>Complete preparation workflows for the most common government document applications.</p>
+    </div>
+    <div class="services-grid">
+      <div class="service-card" onclick="location.href='/auth/register'">
+        <div class="service-icon passport-icon">🛂</div>
+        <h3>Passport</h3>
+        <p>Fresh, reissue, change of details, and address change — the most complete module.</p>
+        <div class="service-types">
+          <span>Fresh Passport</span><span>Reissue</span><span>Details Change</span>
+        </div>
+      </div>
+      <div class="service-card" onclick="location.href='/auth/register'">
+        <div class="service-icon aadhaar-icon">🪪</div>
+        <h3>Aadhaar</h3>
+        <p>Enrolment preparation, demographic and address update workflows.</p>
+        <div class="service-types">
+          <span>New Enrolment</span><span>Address Update</span><span>Name Correction</span>
+        </div>
+      </div>
+      <div class="service-card" onclick="location.href='/auth/register'">
+        <div class="service-icon pan-icon">💳</div>
+        <h3>PAN Card</h3>
+        <p>New PAN applications and corrections to existing PAN records.</p>
+        <div class="service-types">
+          <span>New PAN</span><span>Name Correction</span><span>DOB Correction</span>
+        </div>
+      </div>
+      <div class="service-card" onclick="location.href='/auth/register'">
+        <div class="service-icon voter-icon">🗳️</div>
+        <h3>Voter ID</h3>
+        <p>New registration, corrections, address shifting, and replacement.</p>
+        <div class="service-types">
+          <span>New Registration</span><span>Correction</span><span>Address Shift</span>
+        </div>
+      </div>
+      <div class="service-card" onclick="location.href='/auth/register'">
+        <div class="service-icon dl-icon">🚗</div>
+        <h3>Driving Licence</h3>
+        <p>Learner's licence, new DL, renewal, and address or detail changes.</p>
+        <div class="service-types">
+          <span>Learner's Licence</span><span>New DL</span><span>Renewal</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="how-it-works" id="how-it-works">
+  <div class="container">
+    <div class="section-header">
+      <h2>How VeriDocs AI Works</h2>
+      <p>Seven steps from application to verified receipt.</p>
+    </div>
+    <div class="steps-grid">
+      <div class="step-card"><div class="step-num">1</div><h4>Select Service</h4><p>Choose from five government services and your application type.</p></div>
+      <div class="step-card"><div class="step-num">2</div><h4>Fill Form</h4><p>Complete the multi-step structured application form with guidance.</p></div>
+      <div class="step-card"><div class="step-num">3</div><h4>Upload Documents</h4><p>Upload your supporting identity and address documents.</p></div>
+      <div class="step-card"><div class="step-num">4</div><h4>AI Verification</h4><p>Nine AI agents extract, validate, and cross-check your documents.</p></div>
+      <div class="step-card"><div class="step-num">5</div><h4>Self-Healing</h4><p>Discrepancies are flagged and you are guided to upload corrections.</p></div>
+      <div class="step-card"><div class="step-num">6</div><h4>Auto-populate</h4><p>Verified fields auto-fill your application. Review and confirm.</p></div>
+      <div class="step-card"><div class="step-num">7</div><h4>Submit &amp; Track</h4><p>Submit to the simulated gateway, receive ARN and PDF receipt.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="about-section" id="about">
+  <div class="container">
+    <div class="about-grid">
+      <div>
+        <h2>About VeriDocs AI</h2>
+        <p>VeriDocs AI is an independent prototype that demonstrates how AI-powered document verification can reduce errors and rejections in government applications.</p>
+        <p>It uses a multi-agent pipeline inspired by LangGraph state machines to perform extraction, cross-document comparison, discrepancy detection, and self-healing correction workflows.</p>
+        <div class="disclaimer-box">
+          <strong>⚠ Disclaimer:</strong> VeriDocs AI is not an official government platform. It uses synthetic demo data only. Reference numbers generated are simulated identifiers, not actual government application numbers. For official applications, use the respective government portals.
+        </div>
+      </div>
+      <div class="agent-list">
+        <h3>AI Agent Pipeline</h3>
+        <div class="agent-item"><span class="agent-num">1</span><div><strong>Ingest &amp; Parse Agent</strong><p>Accepts and processes uploaded documents</p></div></div>
+        <div class="agent-item"><span class="agent-num">2</span><div><strong>Document Quality Agent</strong><p>Checks readability and format validity</p></div></div>
+        <div class="agent-item"><span class="agent-num">3</span><div><strong>Identity Validation Agent</strong><p>Validates extracted fields against service rules</p></div></div>
+        <div class="agent-item"><span class="agent-num">4</span><div><strong>Cross-Document Matching Agent</strong><p>Compares fields across all uploaded documents</p></div></div>
+        <div class="agent-item"><span class="agent-num">5</span><div><strong>Discrepancy Detection Agent</strong><p>Identifies and catalogues mismatches</p></div></div>
+        <div class="agent-item"><span class="agent-num">6</span><div><strong>Self-Healing Alert Agent</strong><p>Requests targeted correction documents</p></div></div>
+        <div class="agent-item"><span class="agent-num">7</span><div><strong>Form Autofill Agent</strong><p>Populates application from verified evidence</p></div></div>
+        <div class="agent-item"><span class="agent-num">8</span><div><strong>Gateway Submission Agent</strong><p>Submits to simulated government gateway</p></div></div>
+        <div class="agent-item"><span class="agent-num">9</span><div><strong>ARN Receipt Generator</strong><p>Creates PDF receipt with audit hash</p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <div class="footer-brand">VeriDocs <span class="brand-ai">AI</span></div>
+        <p>The AI review that happens before the real review.</p>
+      </div>
+      <div>
+        <h4>Official Portals</h4>
+        <p>For actual applications use official government portals:</p>
+        <ul class="footer-links">
+          <li>Passport Seva Portal</li>
+          <li>UIDAI Aadhaar Portal</li>
+          <li>Income Tax PAN Services</li>
+          <li>ECI Voter Registration</li>
+          <li>Parivahan Sewa</li>
+        </ul>
+      </div>
+      <div>
+        <h4>VeriDocs AI</h4>
+        <ul class="footer-links">
+          <li><a href="/">Home</a></li>
+          <li><a href="/#services">Services</a></li>
+          <li><a href="/auth/login">Sign In</a></li>
+          <li><a href="/auth/register">Register</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>VeriDocs AI is an independent demonstration prototype. Not affiliated with any government department. All data is synthetic. © 2026 VeriDocs AI.</p>
+    </div>
+  </div>
+</footer>
+
+<script src="{{ url_for('static', filename='js/premium.js') }}"></script>
+<script>
+/* VeriDocs AI — Theme Toggle */
+(function(){
+  if (localStorage.getItem('vd-theme') === 'light') document.body.classList.add('light-mode');
+})();
+function updateToggleUI() {
+  var isLight = document.body.classList.contains('light-mode');
+  var icon  = document.getElementById('theme-icon');
+  var label = document.getElementById('theme-label');
+  if (icon)  icon.textContent  = isLight ? '☀️' : '🌙';
+  if (label) label.textContent = isLight ? 'Light Mode' : 'Dark Mode';
+}
+function toggleTheme() {
+  document.body.classList.toggle('light-mode');
+  localStorage.setItem('vd-theme', document.body.classList.contains('light-mode') ? 'light' : 'dark');
+  updateToggleUI();
+}
+document.addEventListener('DOMContentLoaded', updateToggleUI);
+</script>
+</body>
+</html>

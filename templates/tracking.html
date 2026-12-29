@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/premium.css') }}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Application Tracking — VeriDocs AI</title>
+<style>
+.tracking-container { max-width: 900px; }
+.timeline { position: relative; padding: 1rem 0; }
+.timeline::before { content:''; position:absolute; left:28px; top:0; bottom:0; width:2px; background:rgba(255,255,255,0.08); }
+.timeline-item { display: flex; gap: 1.5rem; margin-bottom: 1.5rem; position: relative; }
+.timeline-node { width: 56px; height: 56px; border-radius: 50%; background: rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; font-size: 1.3rem; flex-shrink: 0; z-index: 1; border: 3px solid white; box-shadow: var(--shadow-sm); }
+.timeline-node.done { background: var(--success); box-shadow: 0 0 8px rgba(16,185,129,0.4); }
+.timeline-node.current { background: var(--secondary); animation: glow 2s infinite; }
+.timeline-node.failed { background: var(--error); }
+.timeline-content { flex: 1; padding-top: 0.5rem; }
+.timeline-stage { font-weight: 700; font-size: 0.95rem; }
+.timeline-desc { font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.2rem; }
+.timeline-time { font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.3rem; }
+.arn-card { background: var(--gradient); color: white; border-radius: var(--radius-lg); padding: 2rem; margin-bottom: 2rem; display: flex; align-items: center; gap: 1.5rem; }
+.arn-icon { font-size: 3rem; }
+.arn-ref { font-family: monospace; font-size: 1.5rem; font-weight: 700; letter-spacing: 0.08em; }
+.arn-label { font-size: 0.85rem; opacity: 0.85; margin-top: 0.25rem; }
+.disc-summary { background: var(--bg-raised); border-radius: var(--radius-md); padding: 1.5rem; box-shadow: var(--shadow-sm); margin-top: 1.5rem; }
+.disc-row { display: flex; justify-content: space-between; align-items: center; padding: 0.6rem 0; border-bottom: 1px solid #f1f5f9; font-size: 0.875rem; }
+.next-steps { background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.3); border-radius: var(--radius-md); padding: 1.5rem; margin-top: 1.5rem; }
+@keyframes glow { 0%,100% { box-shadow:0 0 0 0 rgba(79,70,229,0.4); } 50% { box-shadow:0 0 0 8px rgba(79,70,229,0); } }
+@media(max-width:700px) { #tracking-layout { grid-template-columns:1fr !important; } }
+</style>
+
+
+<script>window.APP_BASE = "{{ script_name }}";</script>
+<script>
+// VeriDocs AI — Global JavaScript
+
+// ============================================================
+// PROXY BASE PATH FIX
+// Detects the CloudFront/nginx proxy prefix automatically.
+// When running at /code/ports/5000/*, all Flask links like
+// /auth/login must become /code/ports/5000/auth/login.
+// ============================================================
+(function() {
+  // Calculate the app base path from current URL
+  // e.g. pathname = /code/ports/5000/   →  base = /code/ports/5000
+  //      pathname = /                   →  base = (empty)
+  var knownRoutes = [
+    '/auth/', '/api/', '/dashboard', '/services', '/application',
+    '/demo', '/csstest', '/logout', '/static/'
+  ];
+  var pathname = window.location.pathname;
+  var base = '';
+
+  // Find where the Flask app routes begin
+  for (var i = 0; i < knownRoutes.length; i++) {
+    var idx = pathname.indexOf(knownRoutes[i]);
+    if (idx > 0) {
+      base = pathname.substring(0, idx);
+      break;
+    }
+  }
+  // Also handle root landing page: /code/ports/5000/
+  if (!base && pathname !== '/') {
+    // Strip trailing slash segments until we hit a port pattern
+    var m = pathname.match(/^(\/code\/ports\/\d+)/);
+    if (m) base = m[1];
+  }
+
+  // Store globally so other scripts can use it
+  window.APP_BASE = base;
+
+  // Fix all <a href="/..."> links on page load
+  function fixLinks() {
+    if (!base) return;
+    document.querySelectorAll('a[href]').forEach(function(a) {
+      var href = a.getAttribute('href');
+      if (href && href.startsWith('/') && !href.startsWith(base)) {
+        a.setAttribute('href', base + href);
+      }
+    });
+    document.querySelectorAll('form[action]').forEach(function(f) {
+      var action = f.getAttribute('action');
+      if (action && action.startsWith('/') && !action.startsWith(base)) {
+        f.setAttribute('action', base + action);
+      }
+    });
+  }
+
+  // Run immediately and again after DOM loads
+  fixLinks();
+  document.addEventListener('DOMContentLoaded', fixLinks);
+
+  // Override fetch to fix API paths
+  var _fetch = window.fetch;
+  window.fetch = function(url, opts) {
+    if (base && typeof url === 'string' && url.startsWith('/') && !url.startsWith(base)) {
+      url = base + url;
+    }
+    return _fetch.call(this, url, opts);
+  };
+
+  // Override window.location navigation
+  var _assign = window.location.assign.bind(window.location);
+  var _replace = window.location.replace.bind(window.location);
+
+  // Fix location.href setter via a navigation interceptor on click
+  // (Cannot override location.href directly in all browsers)
+  document.addEventListener('click', function(e) {
+    if (!base) return;
+    var el = e.target.closest('a[href]');
+    if (!el) return;
+    var href = el.getAttribute('href');
+    if (href && href.startsWith('/') && !href.startsWith(base) &&
+        !href.startsWith('#') && !href.startsWith('http')) {
+      e.preventDefault();
+      window.location.href = base + href;
+    }
+  }, true);
+
+})();
+
+// Helper: build a URL with the proxy base prefix
+function appUrl(path) {
+  var base = window.APP_BASE || '';
+  if (!path.startsWith('/')) path = '/' + path;
+  return base + path;
+}
+
+// ============================================================
+// MAIN APP LOGIC
+// ============================================================
+document.addEventListener('DOMContentLoaded', function() {
+  // Mobile menu toggle
+  var menuToggle = document.getElementById('menu-toggle');
+  var navMenu = document.getElementById('nav-menu');
+  if (menuToggle && navMenu) {
+    menuToggle.addEventListener('click', function() {
+      navMenu.classList.toggle('open');
+    });
+  }
+
+  // Auto-dismiss flash messages
+  document.querySelectorAll('.flash-message').forEach(function(el) {
+    setTimeout(function() {
+      el.style.transition = 'opacity 0.5s';
+      el.style.opacity = '0';
+      setTimeout(function() { el.remove(); }, 500);
+    }, 4000);
+  });
+
+  // Smooth scroll for anchor links
+  document.querySelectorAll('a[href^="#"]').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      var target = document.querySelector(a.getAttribute('href'));
+      if (target) { e.preventDefault(); target.scrollIntoView({ behavior: 'smooth' }); }
+    });
+  });
+});
+
+// Shared fetch helper
+async function apiFetch(url, options) {
+  options = options || {};
+  var defaults = {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+  };
+  if (options.body && typeof options.body !== 'string' && !(options.body instanceof FormData)) {
+    options.body = JSON.stringify(options.body);
+  }
+  if (options.body instanceof FormData && options.headers) {
+    delete options.headers['Content-Type'];
+  }
+  // fetch is already patched above to prepend base
+  var res = await fetch(url, Object.assign({}, defaults, options));
+  if (res && res.status === 401) {
+    window.location.href = appUrl('/auth/login');
+    return null;
+  }
+  return res;
+}
+
+function showNotification(message, type) {
+  type = type || 'info';
+  var existing = document.querySelector('.inline-notification');
+  if (existing) existing.remove();
+  var el = document.createElement('div');
+  el.className = 'inline-notification';
+  el.style.cssText = 'position:fixed;top:80px;right:20px;z-index:9999;padding:0.875rem 1.25rem;border-radius:8px;font-size:0.9rem;max-width:380px;box-shadow:0 4px 20px rgba(0,0,0,0.15);animation:fadeIn 0.3s ease;';
+  var colors = {
+    success: ['#dcfce7','#166534'],
+    error:   ['#fee2e2','#991b1b'],
+    info:    ['#eef2ff','#4338ca'],
+    warning: ['#fff7ed','#92400e']
+  };
+  var c = colors[type] || colors.info;
+  el.style.background = c[0];
+  el.style.color = c[1];
+  el.textContent = message;
+  document.body.appendChild(el);
+  setTimeout(function() {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.5s';
+    setTimeout(function() { el.remove(); }, 500);
+  }, 4000);
+}
+
+</script>
+</head>
+<body class="app-body">
+<div class="app-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand"><a href="/" class="nav-brand"><div class="logo-mark">V</div><span>VeriDocs <span class="brand-ai">AI</span></span></a></div>
+    <nav class="sidebar-nav">
+      <a href="/dashboard" class="nav-item">🏠 Dashboard</a>
+      <a href="/services" class="nav-item">📋 Services</a>
+      <a href="/demo" class="nav-item">🎬 Live Demo</a>
+      <a href="/logout" class="nav-item nav-logout">🚪 Sign Out</a>
+    </nav>
+      <div style="padding:0 0.75rem 1rem;margin-top:auto;border-top:1px solid var(--border);padding-top:1rem;">
+      <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode" style="width:100%;border-radius:10px;gap:.6rem;font-size:.85rem;font-weight:600;">
+        <span id="theme-icon">🌙</span> <span id="theme-label">Dark Mode</span>
+      </button>
+    </div>
+  </aside>
+  <main class="main-content tracking-container">
+    <div class="page-header">
+      <div>
+        <h1>Application Tracking</h1>
+        <p id="tracking-subtitle">Application #{{ app_id }}</p>
+      </div>
+      <div style="display:flex;gap:0.75rem;">
+        <a href="/api/applications/{{ app_id }}/receipt" class="btn btn-outline btn-sm">⬇️ Receipt</a>
+        <a href="/dashboard" class="btn btn-outline btn-sm">← Dashboard</a>
+      </div>
+    </div>
+
+    <div id="arn-section" style="display:none;">
+      <div class="arn-card">
+        <div class="arn-icon">🏆</div>
+        <div>
+          <div class="arn-ref" id="arn-ref">—</div>
+          <div class="arn-label">Demo Application Reference Number</div>
+          <div style="font-size:0.75rem;opacity:0.75;margin-top:0.25rem;">This is a simulated reference — not an official government application number</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 300px;gap:1.5rem;align-items:start;" id="tracking-layout">
+      <div>
+        <div class="card" style="margin-bottom:1.5rem;">
+          <strong style="font-size:0.9rem;">APPLICATION TIMELINE</strong>
+          <div class="timeline" id="timeline" style="margin-top:1rem;">
+            <div style="text-align:center;padding:2rem;color:var(--text-secondary);">Loading…</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="card" id="app-info-card" style="margin-bottom:1rem;">
+          <strong>Application Info</strong>
+          <div id="app-info" style="margin-top:0.75rem;font-size:0.875rem;"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:0.75rem;">
+          <a href="/application/{{ app_id }}/submit" class="btn btn-primary btn-sm" id="btn-submit-link" style="display:none;text-align:center;">Submit Application →</a>
+          <a href="/application/{{ app_id }}/corrections" class="btn btn-warning btn-sm" id="btn-corrections-link" style="display:none;text-align:center;">Resolve Discrepancies</a>
+          <a href="/api/applications/{{ app_id }}/receipt" class="btn btn-outline btn-sm" id="btn-receipt-link" style="display:none;text-align:center;">Download Receipt</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="disc-summary" id="disc-summary" style="display:none;">
+      <h3 style="margin-bottom:1rem;">Discrepancy Resolution History</h3>
+      <div id="disc-list"></div>
+    </div>
+
+    <div class="next-steps" id="next-steps">
+      <h3 style="color:#0369a1;margin-bottom:0.75rem;">ℹ️ Next Steps</h3>
+      <div id="next-steps-content" style="font-size:0.875rem;line-height:1.7;"></div>
+    </div>
+  </main>
+</div>
+<script>
+const APP_ID = {{ app_id }};
+
+const STAGE_META = {
+  INTAKE: { icon: '📥', label: 'Application Created', desc: 'Application initialized in the system' },
+  PARSING: { icon: '🔍', label: 'Document Parsing', desc: 'Documents ingested and parsed by AI agents' },
+  DOCUMENT_QUALITY_CHECK: { icon: '🔬', label: 'Quality Check', desc: 'Document readability and format validated' },
+  VERIFICATION: { icon: '🧠', label: 'AI Verification', desc: 'Identity and document fields verified' },
+  DISCREPANCY_DETECTION: { icon: '⚠️', label: 'Discrepancy Detection', desc: 'Cross-document inconsistencies analyzed' },
+  SELF_HEALING: { icon: '🔧', label: 'Self-Healing', desc: 'Correction requests generated for detected issues' },
+  AWAITING_USER_INPUT: { icon: '⏳', label: 'Awaiting Corrections', desc: 'Waiting for supporting documents to be uploaded' },
+  REVALIDATION: { icon: '🔄', label: 'Revalidation', desc: 'Re-running verification after corrections' },
+  FORM_AUTOFILL: { icon: '✍️', label: 'Form Autofill', desc: 'Application form populated from verified documents' },
+  FINAL_REVIEW: { icon: '👁️', label: 'Final Review', desc: 'Application ready for user confirmation' },
+  SUBMISSION: { icon: '🚀', label: 'Submitted', desc: 'Application submitted to simulated government gateway' },
+  RECEIPT: { icon: '🧾', label: 'Receipt Generated', desc: 'PDF receipt and audit trail generated' },
+  COMPLETED: { icon: '🏆', label: 'Completed', desc: 'Application process completed successfully' },
+};
+
+async function loadTracking() {
+  const res = await fetch(`/api/applications/${APP_ID}/tracking`);
+  if (!res.ok) return;
+  const data = await res.json();
+  renderTimeline(data.timeline, data.logs);
+  renderAppInfo(data.application);
+  renderDiscrepancies(data.discrepancies);
+  renderNextSteps(data.application, data.submission);
+  if (data.submission) {
+    document.getElementById('arn-section').style.display = 'block';
+    document.getElementById('arn-ref').textContent = data.submission.reference_number;
+  }
+  const status = data.application.status;
+  document.getElementById('btn-corrections-link').style.display = status === 'awaiting_corrections' ? 'block' : 'none';
+  document.getElementById('btn-submit-link').style.display = (status === 'ready_for_submission' || status === 'ready_for_review') ? 'block' : 'none';
+  document.getElementById('btn-receipt-link').style.display = status === 'completed' ? 'block' : 'none';
+  document.getElementById('tracking-subtitle').textContent =
+    `${(data.application.service_type||'').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())} — ${(data.application.application_type||'').replace(/_/g,' ')}`;
+}
+
+function renderTimeline(timeline, logs) {
+  const logByStage = {};
+  (logs||[]).forEach(l => { logByStage[l.stage] = l; });
+  document.getElementById('timeline').innerHTML = timeline.map(t => {
+    if (!t.reached) return '';
+    const meta = STAGE_META[t.stage] || { icon: '•', label: t.stage, desc: '' };
+    const log = logByStage[t.stage];
+    const time = log ? (log.completed_at || log.started_at || '').substring(0, 19).replace('T',' ') : '';
+    const cls = t.current ? 'current' : 'done';
+    return `
+      <div class="timeline-item">
+        <div class="timeline-node ${cls}">${meta.icon}</div>
+        <div class="timeline-content">
+          <div class="timeline-stage">${meta.label}</div>
+          <div class="timeline-desc">${meta.desc}</div>
+          ${time ? `<div class="timeline-time">🕐 ${time}</div>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderAppInfo(app) {
+  document.getElementById('app-info').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:0.4rem;">
+      <div><strong>Service:</strong> ${(app.service_type||'').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}</div>
+      <div><strong>Type:</strong> ${(app.application_type||'').replace(/_/g,' ')}</div>
+      <div><strong>Status:</strong> <span class="status-badge status-${app.status}" style="font-size:0.75rem;">${app.status}</span></div>
+      <div><strong>Stage:</strong> <span style="font-size:0.8rem;color:var(--secondary);">${app.pipeline_stage}</span></div>
+    </div>
+  `;
+}
+
+function renderDiscrepancies(discs) {
+  if (!discs || !discs.length) return;
+  document.getElementById('disc-summary').style.display = 'block';
+  document.getElementById('disc-list').innerHTML = discs.map(d => `
+    <div class="disc-row">
+      <span>${d.field_name.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}: ${d.discrepancy_type.replace(/_/g,' ')}</span>
+      <span class="status-badge status-${d.status}" style="font-size:0.7rem;">${d.status}</span>
+    </div>
+  `).join('');
+}
+
+function renderNextSteps(app, submission) {
+  const steps = {
+    draft: 'Upload your supporting documents to begin AI verification.',
+    in_progress: 'AI verification is in progress. Please wait.',
+    awaiting_corrections: 'Please upload the requested correction documents to resolve discrepancies.',
+    ready_for_review: 'Review the autofilled application form and confirm before submission.',
+    ready_for_submission: 'Your application is ready. Proceed to the submission gateway.',
+    completed: 'Your application has been demo-submitted. Download your receipt for reference. For the actual application, visit the official government portal.',
+  };
+  document.getElementById('next-steps-content').textContent = steps[app.status] || 'Continue processing your application.';
+}
+
+loadTracking();
+setInterval(() => {
+  fetch(`/api/applications/${APP_ID}/tracking`).then(r=>r.json()).then(d=>{
+    if (d.application && d.application.status !== 'completed') loadTracking();
+  }).catch(()=>{});
+}, 15000);
+</script>
+<script src="{{ url_for('static', filename='js/premium.js') }}"></script>
+<script>
+/* VeriDocs AI — Theme Toggle */
+(function(){
+  if (localStorage.getItem('vd-theme') === 'light') document.body.classList.add('light-mode');
+})();
+function updateToggleUI() {
+  var isLight = document.body.classList.contains('light-mode');
+  var icon  = document.getElementById('theme-icon');
+  var label = document.getElementById('theme-label');
+  if (icon)  icon.textContent  = isLight ? '☀️' : '🌙';
+  if (label) label.textContent = isLight ? 'Light Mode' : 'Dark Mode';
+}
+function toggleTheme() {
+  document.body.classList.toggle('light-mode');
+  localStorage.setItem('vd-theme', document.body.classList.contains('light-mode') ? 'light' : 'dark');
+  updateToggleUI();
+}
+document.addEventListener('DOMContentLoaded', updateToggleUI);
+</script>
+</body>
+</html>

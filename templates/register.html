@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Create Account — VeriDocs AI</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/premium.css') }}">
+<style>
+/* Shares all styles with login.html */
+.auth-body {
+  min-height: 100vh;
+  background: var(--bg-base);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
+  position: relative;
+  overflow: hidden;
+}
+.auth-body::before, .auth-body::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: blur(80px);
+}
+.auth-body::before {
+  width: 400px; height: 400px;
+  background: rgba(99,102,241,0.12);
+  top: 10%; right: 15%;
+  animation: blobFloat 9s ease-in-out infinite alternate;
+}
+.auth-body::after {
+  width: 300px; height: 300px;
+  background: rgba(139,92,246,0.1);
+  bottom: 10%; left: 10%;
+  animation: blobFloat 7s ease-in-out infinite alternate-reverse;
+}
+@keyframes blobFloat {
+  from { transform: translate(0,0) scale(1); }
+  to   { transform: translate(25px,15px) scale(1.07); }
+}
+.auth-wrapper { width: 100%; max-width: 440px; position: relative; z-index: 1; animation: fadeInUp 0.5s ease both; }
+.auth-brand { text-align: center; margin-bottom: 2rem; }
+.auth-brand .nav-brand { display: inline-flex; align-items: center; gap: 0.65rem; font-size: 1.4rem; font-weight: 800; color: var(--text); text-decoration: none; }
+.auth-brand .logo-mark { width: 42px; height: 42px; border-radius: 12px; background: linear-gradient(135deg, #6366f1, #8b5cf6); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 900; font-size: 1.1rem; box-shadow: 0 4px 16px rgba(99,102,241,0.4); }
+.auth-brand .brand-ai { color: var(--indigo); }
+.auth-card { background: var(--bg-raised); border: 1px solid var(--border-indigo); border-radius: 20px; padding: 2.5rem; box-shadow: 0 0 40px rgba(99,102,241,0.12), var(--shadow-xl); }
+.auth-card h2 { font-size: 1.6rem; font-weight: 800; color: var(--text); margin-bottom: 0.4rem; letter-spacing: -0.02em; }
+.auth-subtitle { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 1.75rem; }
+.form-group { margin-bottom: 1rem; }
+.form-group label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.4rem; letter-spacing: 0.02em; text-transform: uppercase; }
+.form-group input { width: 100%; padding: 0.75rem 1rem; background: var(--bg-overlay); border: 1.5px solid var(--border); border-radius: 10px; font-size: 0.95rem; color: var(--text); font-family: inherit; transition: border-color 0.2s, box-shadow 0.2s; outline: none; }
+.form-group input::placeholder { color: var(--text-dim); }
+.form-group input:focus { border-color: rgba(99,102,241,0.6); box-shadow: 0 0 0 3px rgba(99,102,241,0.12); }
+.btn-register { width: 100%; padding: 0.85rem; background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); color: #fff; border: none; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; transition: all 0.2s; margin-top: 0.5rem; box-shadow: 0 4px 16px rgba(99,102,241,0.3); font-family: inherit; }
+.btn-register:hover { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(99,102,241,0.45); }
+.btn-register:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+.auth-error { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #fca5a5; border-radius: 8px; padding: 0.75rem 1rem; font-size: 0.875rem; margin-bottom: 1rem; }
+.auth-footer { margin-top: 1.5rem; text-align: center; font-size: 0.875rem; color: var(--text-muted); }
+.auth-footer a { color: var(--indigo-light); font-weight: 600; }
+.auth-footer a:hover { color: #fff; }
+.theme-toggle-fixed { position: fixed; top: 1rem; right: 1rem; width: 40px; height: 40px; border-radius: 50%; background: var(--bg-raised); border: 1px solid var(--border-indigo); color: var(--indigo-light); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; transition: all 0.2s; z-index: 999; box-shadow: var(--shadow-sm); }
+.theme-toggle-fixed:hover { transform: scale(1.1); }
+
+/* Light mode */
+body.light-mode { --bg-base: #f0f4ff; --bg-raised: #ffffff; --bg-overlay: #f4f7fe; --text: #0f172a; --text-secondary: #475569; --text-muted: #64748b; --text-dim: #94a3b8; --border: rgba(99,102,241,0.15); --border-indigo: rgba(99,102,241,0.25); --indigo-light: #6366f1; }
+body.light-mode .auth-body { background: linear-gradient(135deg, #e8ecff 0%, #f0e8ff 50%, #e8f4ff 100%); }
+body.light-mode .auth-brand .nav-brand { color: #0f172a; }
+body.light-mode .auth-brand .brand-ai { color: #6366f1; }
+body.light-mode .auth-card { background: #ffffff; border-color: rgba(99,102,241,0.2); box-shadow: 0 8px 40px rgba(99,102,241,0.08), 0 2px 8px rgba(0,0,0,0.06); }
+body.light-mode .auth-card h2 { color: #0f172a; }
+body.light-mode .auth-subtitle { color: #64748b; }
+body.light-mode .form-group label { color: #475569; }
+body.light-mode .form-group input { background: #f8f9ff; border-color: rgba(99,102,241,0.2); color: #0f172a; }
+body.light-mode .form-group input::placeholder { color: #94a3b8; }
+body.light-mode .form-group input:focus { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,0.08); }
+body.light-mode .auth-error { background: #fff1f2; border-color: #fecaca; color: #dc2626; }
+body.light-mode .auth-footer { color: #64748b; }
+body.light-mode .auth-footer a { color: #6366f1; }
+body.light-mode .auth-footer a:hover { color: #4f46e5; }
+body.light-mode .theme-toggle-fixed { background: #ffffff; border-color: rgba(99,102,241,0.2); color: #6366f1; }
+</style>
+</head>
+<body class="auth-body">
+
+<button class="theme-toggle-fixed" id="theme-toggle" onclick="toggleTheme()" title="Toggle theme">🌙</button>
+
+<div class="auth-wrapper">
+  <div class="auth-brand">
+    <a href="/" class="nav-brand">
+      <div class="logo-mark">V</div>
+      <span>VeriDocs <span class="brand-ai">AI</span></span>
+    </a>
+  </div>
+
+  <div class="auth-card">
+    <h2>Create Account</h2>
+    <p class="auth-subtitle">Start verifying your government applications for free</p>
+
+    {% if error %}
+    <div class="auth-error">{{ error }}</div>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('auth.register_page') }}">
+      <div class="form-group">
+        <label>Username</label>
+        <input type="text" name="username" placeholder="Choose a username" required minlength="3" autocomplete="username">
+      </div>
+      <div class="form-group">
+        <label>Email Address</label>
+        <input type="email" name="email" placeholder="Your email address" required autocomplete="email">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" name="password" placeholder="Minimum 6 characters" required minlength="6" autocomplete="new-password">
+      </div>
+      <button type="submit" class="btn-register">Create Account →</button>
+    </form>
+
+    <div class="auth-footer">
+      <p>Already have an account? <a href="{{ url_for('auth.login_page') }}">Sign in</a></p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  if (localStorage.getItem('vd-theme') === 'light') document.body.classList.add('light-mode');
+  updateThemeBtn();
+})();
+function updateThemeBtn() {
+  var btn = document.getElementById('theme-toggle');
+  if (btn) btn.textContent = document.body.classList.contains('light-mode') ? '🌑' : '🌙';
+}
+function toggleTheme() {
+  document.body.classList.toggle('light-mode');
+  localStorage.setItem('vd-theme', document.body.classList.contains('light-mode') ? 'light' : 'dark');
+  updateThemeBtn();
+}
+</script>
+<script src="{{ url_for('static', filename='js/premium.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/premium.css') }}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Verification — VeriDocs AI</title>
+<style>
+.agents-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 2rem; }
+.agent-card { background: var(--bg-raised); border-radius: var(--radius-md); padding: 1.25rem; border: 1px solid var(--border); box-shadow: var(--shadow-sm); transition: all 0.3s; }
+.agent-card.running { border-color: var(--indigo); box-shadow: 0 0 0 2px rgba(99,102,241,0.2), var(--glow-sm); }
+.agent-card.completed { border-color: rgba(16,185,129,0.5); box-shadow: 0 0 0 2px rgba(16,185,129,0.1); }
+.agent-card.failed { border-color: rgba(239,68,68,0.5); }
+.agent-header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }
+.agent-icon { font-size: 1.5rem; }
+.agent-name { font-weight: 600; font-size: 0.9rem; color: var(--text-primary); }
+.agent-status { font-size: 0.75rem; padding: 0.2rem 0.6rem; border-radius: 999px; font-weight: 500; }
+.agent-status.pending { background: #f1f5f9; color: var(--text-secondary); }
+.agent-status.running { background: rgba(99,102,241,0.1); color: var(--secondary); animation: pulse 1.5s infinite; }
+.agent-status.completed { background: rgba(16,185,129,0.1); color: #166534; }
+.agent-status.failed { background: rgba(239,68,68,0.1); color: #991b1b; }
+.agent-result { font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.5rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+.pipeline-bar { background: var(--bg-raised); border-radius: var(--radius-md); padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: var(--shadow-sm); }
+.pipeline-stages { display: flex; align-items: center; gap: 0; overflow-x: auto; }
+.pipeline-stage { display: flex; flex-direction: column; align-items: center; min-width: 90px; }
+.stage-dot { width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; color: white; flex-shrink: 0; }
+.stage-dot.active { background: var(--secondary); }
+.stage-dot.done { background: var(--success); box-shadow: 0 0 8px rgba(16,185,129,0.4); }
+.stage-dot.failed { background: var(--error); }
+.stage-label { font-size: 0.65rem; text-align: center; color: var(--text-secondary); margin-top: 0.3rem; }
+.stage-connector { flex: 1; height: 2px; background: rgba(255,255,255,0.08); min-width: 20px; }
+.stage-connector.done { background: var(--success); box-shadow: 0 0 8px rgba(16,185,129,0.4); }
+.activity-log { background: #0a0f1e; border-radius: var(--radius-md); padding: 1rem; max-height: 220px; overflow-y: auto; font-family: monospace; font-size: 0.8rem; }
+.log-entry { color: var(--text-secondary); padding: 0.15rem 0; }
+.log-entry .log-time { color: #475569; margin-right: 0.5rem; }
+.log-entry.ok .log-msg { color: #4ade80; }
+.log-entry.error .log-msg { color: #f87171; }
+.log-entry.info .log-msg { color: #93c5fd; }
+.discrepancy-panel { background: var(--bg-raised); border-radius: var(--radius-md); padding: 1.5rem; box-shadow: var(--shadow-sm); margin-top: 1.5rem; }
+.disc-item { background: var(--bg-raised)7ed; border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 0.75rem; }
+.disc-item.high { border-color: #fca5a5; background: var(--bg-raised)1f2; }
+.disc-compare { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+.disc-val { background: var(--bg-overlay); border: 1px solid var(--border); border-radius: 4px; padding: 0.4rem 0.75rem; font-size: 0.85rem; }
+.disc-vs { font-size: 0.75rem; color: var(--error); font-weight: 700; }
+.demo-controls { background: linear-gradient(135deg, #1e3a5f 0%, #4f46e5 100%); border-radius: var(--radius-md); padding: 1.5rem; margin-bottom: 1.5rem; color: white; }
+.demo-controls h3 { margin-bottom: 1rem; font-size: 1rem; }
+.demo-btns { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.demo-btns button { background: rgba(255,255,255,0.15); color: white; border: 1px solid rgba(255,255,255,0.3); border-radius: var(--radius-sm); padding: 0.5rem 1rem; cursor: pointer; font-size: 0.85rem; transition: background 0.2s; }
+.demo-btns button:hover { background: rgba(255,255,255,0.25); }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.6} }
+@media(max-width:900px){.agents-grid{grid-template-columns:1fr 1fr;}}
+@media(max-width:600px){.agents-grid{grid-template-columns:1fr;}}
+</style>
+
+
+<script>window.APP_BASE = "{{ script_name }}";</script>
+<script>
+// VeriDocs AI — Global JavaScript
+
+// ============================================================
+// PROXY BASE PATH FIX
+// Detects the CloudFront/nginx proxy prefix automatically.
+// When running at /code/ports/5000/*, all Flask links like
+// /auth/login must become /code/ports/5000/auth/login.
+// ============================================================
+(function() {
+  // Calculate the app base path from current URL
+  // e.g. pathname = /code/ports/5000/   →  base = /code/ports/5000
+  //      pathname = /                   →  base = (empty)
+  var knownRoutes = [
+    '/auth/', '/api/', '/dashboard', '/services', '/application',
+    '/demo', '/csstest', '/logout', '/static/'
+  ];
+  var pathname = window.location.pathname;
+  var base = '';
+
+  // Find where the Flask app routes begin
+  for (var i = 0; i < knownRoutes.length; i++) {
+    var idx = pathname.indexOf(knownRoutes[i]);
+    if (idx > 0) {
+      base = pathname.substring(0, idx);
+      break;
+    }
+  }
+  // Also handle root landing page: /code/ports/5000/
+  if (!base && pathname !== '/') {
+    // Strip trailing slash segments until we hit a port pattern
+    var m = pathname.match(/^(\/code\/ports\/\d+)/);
+    if (m) base = m[1];
+  }
+
+  // Store globally so other scripts can use it
+  window.APP_BASE = base;
+
+  // Fix all <a href="/..."> links on page load
+  function fixLinks() {
+    if (!base) return;
+    document.querySelectorAll('a[href]').forEach(function(a) {
+      var href = a.getAttribute('href');
+      if (href && href.startsWith('/') && !href.startsWith(base)) {
+        a.setAttribute('href', base + href);
+      }
+    });
+    document.querySelectorAll('form[action]').forEach(function(f) {
+      var action = f.getAttribute('action');
+      if (action && action.startsWith('/') && !action.startsWith(base)) {
+        f.setAttribute('action', base + action);
+      }
+    });
+  }
+
+  // Run immediately and again after DOM loads
+  fixLinks();
+  document.addEventListener('DOMContentLoaded', fixLinks);
+
+  // Override fetch to fix API paths
+  var _fetch = window.fetch;
+  window.fetch = function(url, opts) {
+    if (base && typeof url === 'string' && url.startsWith('/') && !url.startsWith(base)) {
+      url = base + url;
+    }
+    return _fetch.call(this, url, opts);
+  };
+
+  // Override window.location navigation
+  var _assign = window.location.assign.bind(window.location);
+  var _replace = window.location.replace.bind(window.location);
+
+  // Fix location.href setter via a navigation interceptor on click
+  // (Cannot override location.href directly in all browsers)
+  document.addEventListener('click', function(e) {
+    if (!base) return;
+    var el = e.target.closest('a[href]');
+    if (!el) return;
+    var href = el.getAttribute('href');
+    if (href && href.startsWith('/') && !href.startsWith(base) &&
+        !href.startsWith('#') && !href.startsWith('http')) {
+      e.preventDefault();
+      window.location.href = base + href;
+    }
+  }, true);
+
+})();
+
+// Helper: build a URL with the proxy base prefix
+function appUrl(path) {
+  var base = window.APP_BASE || '';
+  if (!path.startsWith('/')) path = '/' + path;
+  return base + path;
+}
+
+// ============================================================
+// MAIN APP LOGIC
+// ============================================================
+document.addEventListener('DOMContentLoaded', function() {
+  // Mobile menu toggle
+  var menuToggle = document.getElementById('menu-toggle');
+  var navMenu = document.getElementById('nav-menu');
+  if (menuToggle && navMenu) {
+    menuToggle.addEventListener('click', function() {
+      navMenu.classList.toggle('open');
+    });
+  }
+
+  // Auto-dismiss flash messages
+  document.querySelectorAll('.flash-message').forEach(function(el) {
+    setTimeout(function() {
+      el.style.transition = 'opacity 0.5s';
+      el.style.opacity = '0';
+      setTimeout(function() { el.remove(); }, 500);
+    }, 4000);
+  });
+
+  // Smooth scroll for anchor links
+  document.querySelectorAll('a[href^="#"]').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      var target = document.querySelector(a.getAttribute('href'));
+      if (target) { e.preventDefault(); target.scrollIntoView({ behavior: 'smooth' }); }
+    });
+  });
+});
+
+// Shared fetch helper
+async function apiFetch(url, options) {
+  options = options || {};
+  var defaults = {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+  };
+  if (options.body && typeof options.body !== 'string' && !(options.body instanceof FormData)) {
+    options.body = JSON.stringify(options.body);
+  }
+  if (options.body instanceof FormData && options.headers) {
+    delete options.headers['Content-Type'];
+  }
+  // fetch is already patched above to prepend base
+  var res = await fetch(url, Object.assign({}, defaults, options));
+  if (res && res.status === 401) {
+    window.location.href = appUrl('/auth/login');
+    return null;
+  }
+  return res;
+}
+
+function showNotification(message, type) {
+  type = type || 'info';
+  var existing = document.querySelector('.inline-notification');
+  if (existing) existing.remove();
+  var el = document.createElement('div');
+  el.className = 'inline-notification';
+  el.style.cssText = 'position:fixed;top:80px;right:20px;z-index:9999;padding:0.875rem 1.25rem;border-radius:8px;font-size:0.9rem;max-width:380px;box-shadow:0 4px 20px rgba(0,0,0,0.15);animation:fadeIn 0.3s ease;';
+  var colors = {
+    success: ['#dcfce7','#166534'],
+    error:   ['#fee2e2','#991b1b'],
+    info:    ['#eef2ff','#4338ca'],
+    warning: ['#fff7ed','#92400e']
+  };
+  var c = colors[type] || colors.info;
+  el.style.background = c[0];
+  el.style.color = c[1];
+  el.textContent = message;
+  document.body.appendChild(el);
+  setTimeout(function() {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.5s';
+    setTimeout(function() { el.remove(); }, 500);
+  }, 4000);
+}
+
+</script>
+</head>
+<body class="app-body">
+<div class="app-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand"><a href="/" class="nav-brand"><div class="logo-mark">V</div><span>VeriDocs <span class="brand-ai">AI</span></span></a></div>
+    <nav class="sidebar-nav">
+      <a href="/dashboard" class="nav-item">🏠 Dashboard</a>
+      <a href="/services" class="nav-item">📋 Services</a>
+      <a href="/demo" class="nav-item">🎬 Live Demo</a>
+      <a href="/logout" class="nav-item nav-logout">🚪 Sign Out</a>
+    </nav>
+      <div style="padding:0 0.75rem 1rem;margin-top:auto;border-top:1px solid var(--border);padding-top:1rem;">
+      <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode" style="width:100%;border-radius:10px;gap:.6rem;font-size:.85rem;font-weight:600;">
+        <span id="theme-icon">🌙</span> <span id="theme-label">Dark Mode</span>
+      </button>
+    </div>
+  </aside>
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1>AI Verification Centre</h1>
+        <p>Application #<span id="app-id">{{ app_id }}</span> — <span id="current-stage">Initializing…</span></p>
+      </div>
+      <div style="display:flex;gap:0.75rem;">
+        <a href="/application/{{ app_id }}/upload" class="btn btn-outline btn-sm">← Upload Docs</a>
+        <button onclick="startVerification()" class="btn btn-primary" id="btn-start">▶ Run Verification</button>
+      </div>
+    </div>
+
+    <div class="demo-controls" id="demo-controls" style="display:none;">
+      <h3>🎬 Demo Controls — Upload Sample Documents</h3>
+      <div class="demo-btns">
+        <button onclick="uploadSample('aadhaar_sample')">📄 Aadhaar Card</button>
+        <button onclick="uploadSample('birth_cert_sample')">📋 Birth Certificate</button>
+        <button onclick="uploadSample('electricity_bill_sample')">🏠 Electricity Bill</button>
+        <button onclick="startVerification()" style="background:rgba(99,102,241,0.3);">🔍 Run AI Verification</button>
+        <button onclick="resetDemo()" style="background:rgba(220,38,38,0.3);">🔄 Reset Demo</button>
+      </div>
+      <p style="margin-top:0.75rem;font-size:0.8rem;opacity:0.8;">Upload all 3 sample documents, then click Run AI Verification to see the multi-agent pipeline detect discrepancies.</p>
+    </div>
+
+    <div class="pipeline-bar">
+      <h3 style="margin-bottom:1rem;font-size:0.95rem;color:var(--text-secondary);">PIPELINE PROGRESS</h3>
+      <div class="pipeline-stages" id="pipeline-stages"></div>
+    </div>
+
+    <div class="agents-grid" id="agents-grid"></div>
+
+    <div class="card" style="margin-bottom:1.5rem;">
+      <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>Activity Log</strong>
+        <button onclick="document.getElementById('activity-log').innerHTML=''" style="font-size:0.75rem;background:none;border:none;cursor:pointer;color:var(--text-secondary);">Clear</button>
+      </div>
+      <div class="activity-log" id="activity-log">
+        <div class="log-entry info"><span class="log-time">[00:00]</span><span class="log-msg">Verification system ready. Click "Run Verification" to start.</span></div>
+      </div>
+    </div>
+
+    <div class="discrepancy-panel" id="discrepancy-panel" style="display:none;">
+      <h3 style="color:var(--error);margin-bottom:1rem;">⚠️ Discrepancies Detected</h3>
+      <div id="discrepancy-list"></div>
+      <div style="margin-top:1rem;">
+        <a href="/application/{{ app_id }}/corrections" class="btn btn-warning" id="btn-corrections">Resolve Discrepancies →</a>
+      </div>
+    </div>
+
+    <div class="card" id="success-panel" style="display:none;border:2px solid var(--success);">
+      <div style="text-align:center;padding:1.5rem;">
+        <div style="font-size:3rem;margin-bottom:0.5rem;">✅</div>
+        <h3 style="color:var(--success);">All Verifications Passed!</h3>
+        <p>No discrepancies found. Your documents are consistent.</p>
+        <div style="margin-top:1rem;display:flex;gap:1rem;justify-content:center;">
+          <a href="/application/{{ app_id }}/autofill" class="btn btn-primary">Review Autofilled Form →</a>
+          <a href="/application/{{ app_id }}/submit" class="btn btn-outline">Go to Submission</a>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="{{ url_for('static', filename='js/verification.js') }}"></script>
+<script>
+const APP_ID = {{ app_id }};
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get('demo') === '1') {
+  document.getElementById('demo-controls').style.display = 'block';
+}
+initVerification(APP_ID);
+</script>
+<script src="{{ url_for('static', filename='js/premium.js') }}"></script>
+<script>
+/* VeriDocs AI — Theme Toggle */
+(function(){
+  if (localStorage.getItem('vd-theme') === 'light') document.body.classList.add('light-mode');
+})();
+function updateToggleUI() {
+  var isLight = document.body.classList.contains('light-mode');
+  var icon  = document.getElementById('theme-icon');
+  var label = document.getElementById('theme-label');
+  if (icon)  icon.textContent  = isLight ? '☀️' : '🌙';
+  if (label) label.textContent = isLight ? 'Light Mode' : 'Dark Mode';
+}
+function toggleTheme() {
+  document.body.classList.toggle('light-mode');
+  localStorage.setItem('vd-theme', document.body.classList.contains('light-mode') ? 'light' : 'dark');
+  updateToggleUI();
+}
+document.addEventListener('DOMContentLoaded', updateToggleUI);
+</script>
+</body>
+</html>

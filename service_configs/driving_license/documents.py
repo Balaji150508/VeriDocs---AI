@@ -1,0 +1,50 @@
+REQUIRED_DOCUMENTS = {
+    'learners_licence': [
+        {'key': 'identity_proof', 'label': 'Identity Proof', 'required': True,
+         'description': 'Aadhaar, Passport, Voter ID'},
+        {'key': 'address_proof', 'label': 'Address Proof', 'required': True,
+         'description': 'Aadhaar, Utility bill, Bank statement'},
+        {'key': 'dob_proof', 'label': 'Age Proof', 'required': True,
+         'description': 'Birth certificate, School certificate'},
+        {'key': 'medical_certificate', 'label': 'Medical Certificate', 'required': True,
+         'description': 'Form 1A medical fitness certificate'},
+    ],
+    'new_driving_licence': [
+        {'key': 'learners_licence', 'label': 'Learner\'s Licence', 'required': True,
+         'description': 'Valid learner\'s licence (minimum 30 days old)'},
+        {'key': 'identity_proof', 'label': 'Identity Proof', 'required': True,
+         'description': 'Aadhaar, Passport, Voter ID'},
+        {'key': 'address_proof', 'label': 'Address Proof', 'required': True,
+         'description': 'Aadhaar, Utility bill'},
+    ],
+    'renewal': [
+        {'key': 'existing_licence', 'label': 'Existing Licence', 'required': True,
+         'description': 'Copy of existing driving licence'},
+        {'key': 'address_proof', 'label': 'Address Proof', 'required': True,
+         'description': 'Current address proof'},
+        {'key': 'medical_certificate', 'label': 'Medical Certificate', 'required': False,
+         'description': 'Required if licence holder is above 50 years'},
+    ],
+    'address_change': [
+        {'key': 'existing_licence', 'label': 'Existing Licence', 'required': True,
+         'description': 'Existing licence copy'},
+        {'key': 'new_address_proof', 'label': 'New Address Proof', 'required': True,
+         'description': 'Proof of new address'},
+    ],
+    'details_correction': [
+        {'key': 'existing_licence', 'label': 'Existing Licence', 'required': True,
+         'description': 'Existing licence copy'},
+        {'key': 'supporting_proof', 'label': 'Supporting Proof', 'required': True,
+         'description': 'Document showing the correct information'},
+    ],
+}
+DOCUMENT_CATEGORIES = {
+    'identity_proof': 'Identity Proof',
+    'address_proof': 'Address Proof',
+    'dob_proof': 'Age Proof',
+    'medical_certificate': 'Medical Certificate',
+    'learners_licence': "Learner's Licence",
+    'existing_licence': 'Existing Licence',
+    'new_address_proof': 'New Address Proof',
+    'supporting_proof': 'Supporting Document',
+}

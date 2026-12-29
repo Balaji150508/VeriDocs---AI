@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/premium.css') }}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live Demo — VeriDocs AI</title>
+<style>
+.demo-container { max-width: 900px; }
+.demo-hero { background: var(--gradient); color: white; border-radius: var(--radius-lg); padding: 2.5rem; margin-bottom: 2rem; }
+.demo-hero h2 { font-size: 1.75rem; margin-bottom: 0.5rem; }
+.demo-hero p { opacity: 0.9; max-width: 600px; }
+.demo-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 2rem 0; }
+.demo-step { background: var(--bg-raised); border-radius: var(--radius-md); padding: 1.25rem; box-shadow: var(--shadow-sm); border-top: 3px solid var(--secondary); }
+.step-num { font-size: 1.5rem; font-weight: 800; color: var(--secondary); margin-bottom: 0.5rem; }
+.step-title { font-weight: 700; margin-bottom: 0.4rem; }
+.step-desc { font-size: 0.85rem; color: var(--text-secondary); }
+.scenario-card { background: var(--bg-raised); border-radius: var(--radius-md); padding: 1.5rem; box-shadow: var(--shadow-sm); margin-bottom: 1rem; }
+.doc-list { margin: 0.75rem 0; }
+.doc-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.4rem 0; font-size: 0.875rem; }
+.doc-icon { font-size: 1.1rem; }
+.discrepancy-preview { background: var(--bg-raised)7ed; border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius-sm); padding: 1rem; margin: 0.75rem 0; font-size: 0.875rem; }
+.demo-action-panel { background: var(--bg-raised); border-radius: var(--radius-lg); padding: 2rem; box-shadow: var(--shadow-lg); margin-top: 1.5rem; }
+.action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.5rem; }
+.action-btn { background: var(--gradient-soft, #eef2ff); border: 1px solid #c7d2fe; border-radius: var(--radius-md); padding: 1.25rem; text-align: center; cursor: pointer; transition: all 0.2s; user-select: none; }
+.action-btn:hover:not([style*="pointer-events:none"]) { border-color: var(--secondary); box-shadow: var(--shadow-md); }
+.action-btn-icon { font-size: 2rem; margin-bottom: 0.5rem; }
+.action-btn-title { font-weight: 700; font-size: 0.95rem; }
+.action-btn-desc { font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem; }
+.demo-status { background: var(--bg-overlay); border-radius: var(--radius-sm); padding: 1rem; margin-top: 1rem; font-size: 0.875rem; }
+#demo-log { max-height: 200px; overflow-y: auto; font-family: monospace; font-size: 0.8rem; background: #0a0f1e; color: var(--text-secondary); padding: 1rem; border-radius: var(--radius-sm); margin-top: 0.75rem; }
+@media(max-width:600px){.demo-steps{grid-template-columns:1fr;}.action-grid{grid-template-columns:1fr;}}
+</style>
+
+
+<script>window.APP_BASE = "{{ script_name }}";</script>
+<script>
+// VeriDocs AI — Global JavaScript
+
+// ============================================================
+// PROXY BASE PATH FIX
+// Detects the CloudFront/nginx proxy prefix automatically.
+// When running at /code/ports/5000/*, all Flask links like
+// /auth/login must become /code/ports/5000/auth/login.
+// ============================================================
+(function() {
+  // Calculate the app base path from current URL
+  // e.g. pathname = /code/ports/5000/   →  base = /code/ports/5000
+  //      pathname = /                   →  base = (empty)
+  var knownRoutes = [
+    '/auth/', '/api/', '/dashboard', '/services', '/application',
+    '/demo', '/csstest', '/logout', '/static/'
+  ];
+  var pathname = window.location.pathname;
+  var base = '';
+
+  // Find where the Flask app routes begin
+  for (var i = 0; i < knownRoutes.length; i++) {
+    var idx = pathname.indexOf(knownRoutes[i]);
+    if (idx > 0) {
+      base = pathname.substring(0, idx);
+      break;
+    }
+  }
+  // Also handle root landing page: /code/ports/5000/
+  if (!base && pathname !== '/') {
+    // Strip trailing slash segments until we hit a port pattern
+    var m = pathname.match(/^(\/code\/ports\/\d+)/);
+    if (m) base = m[1];
+  }
+
+  // Store globally so other scripts can use it
+  window.APP_BASE = base;
+
+  // Fix all <a href="/..."> links on page load
+  function fixLinks() {
+    if (!base) return;
+    document.querySelectorAll('a[href]').forEach(function(a) {
+      var href = a.getAttribute('href');
+      if (href && href.startsWith('/') && !href.startsWith(base)) {
+        a.setAttribute('href', base + href);
+      }
+    });
+    document.querySelectorAll('form[action]').forEach(function(f) {
+      var action = f.getAttribute('action');
+      if (action && action.startsWith('/') && !action.startsWith(base)) {
+        f.setAttribute('action', base + action);
+      }
+    });
+  }
+
+  // Run immediately and again after DOM loads
+  fixLinks();
+  document.addEventListener('DOMContentLoaded', fixLinks);
+
+  // Override fetch to fix API paths
+  var _fetch = window.fetch;
+  window.fetch = function(url, opts) {
+    if (base && typeof url === 'string' && url.startsWith('/') && !url.startsWith(base)) {
+      url = base + url;
+    }
+    return _fetch.call(this, url, opts);
+  };
+
+  // Override window.location navigation
+  var _assign = window.location.assign.bind(window.location);
+  var _replace = window.location.replace.bind(window.location);
+
+  // Fix location.href setter via a navigation interceptor on click
+  // (Cannot override location.href directly in all browsers)
+  document.addEventListener('click', function(e) {
+    if (!base) return;
+    var el = e.target.closest('a[href]');
+    if (!el) return;
+    var href = el.getAttribute('href');
+    if (href && href.startsWith('/') && !href.startsWith(base) &&
+        !href.startsWith('#') && !href.startsWith('http')) {
+      e.preventDefault();
+      window.location.href = base + href;
+    }
+  }, true);
+
+})();
+
+// Helper: build a URL with the proxy base prefix
+function appUrl(path) {
+  var base = window.APP_BASE || '';
+  if (!path.startsWith('/')) path = '/' + path;
+  return base + path;
+}
+
+// ============================================================
+// MAIN APP LOGIC
+// ============================================================
+document.addEventListener('DOMContentLoaded', function() {
+  // Mobile menu toggle
+  var menuToggle = document.getElementById('menu-toggle');
+  var navMenu = document.getElementById('nav-menu');
+  if (menuToggle && navMenu) {
+    menuToggle.addEventListener('click', function() {
+      navMenu.classList.toggle('open');
+    });
+  }
+
+  // Auto-dismiss flash messages
+  document.querySelectorAll('.flash-message').forEach(function(el) {
+    setTimeout(function() {
+      el.style.transition = 'opacity 0.5s';
+      el.style.opacity = '0';
+      setTimeout(function() { el.remove(); }, 500);
+    }, 4000);
+  });
+
+  // Smooth scroll for anchor links
+  document.querySelectorAll('a[href^="#"]').forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      var target = document.querySelector(a.getAttribute('href'));
+      if (target) { e.preventDefault(); target.scrollIntoView({ behavior: 'smooth' }); }
+    });
+  });
+});
+
+// Shared fetch helper
+async function apiFetch(url, options) {
+  options = options || {};
+  var defaults = {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+  };
+  if (options.body && typeof options.body !== 'string' && !(options.body instanceof FormData)) {
+    options.body = JSON.stringify(options.body);
+  }
+  if (options.body instanceof FormData && options.headers) {
+    delete options.headers['Content-Type'];
+  }
+  // fetch is already patched above to prepend base
+  var res = await fetch(url, Object.assign({}, defaults, options));
+  if (res && res.status === 401) {
+    window.location.href = appUrl('/auth/login');
+    return null;
+  }
+  return res;
+}
+
+function showNotification(message, type) {
+  type = type || 'info';
+  var existing = document.querySelector('.inline-notification');
+  if (existing) existing.remove();
+  var el = document.createElement('div');
+  el.className = 'inline-notification';
+  el.style.cssText = 'position:fixed;top:80px;right:20px;z-index:9999;padding:0.875rem 1.25rem;border-radius:8px;font-size:0.9rem;max-width:380px;box-shadow:0 4px 20px rgba(0,0,0,0.15);animation:fadeIn 0.3s ease;';
+  var colors = {
+    success: ['#dcfce7','#166534'],
+    error:   ['#fee2e2','#991b1b'],
+    info:    ['#eef2ff','#4338ca'],
+    warning: ['#fff7ed','#92400e']
+  };
+  var c = colors[type] || colors.info;
+  el.style.background = c[0];
+  el.style.color = c[1];
+  el.textContent = message;
+  document.body.appendChild(el);
+  setTimeout(function() {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.5s';
+    setTimeout(function() { el.remove(); }, 500);
+  }, 4000);
+}
+
+</script>
+</head>
+<body class="app-body">
+<div class="app-layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand"><a href="/" class="nav-brand"><div class="logo-mark">V</div><span>VeriDocs <span class="brand-ai">AI</span></span></a></div>
+    <nav class="sidebar-nav">
+      <a href="/dashboard" class="nav-item">🏠 Dashboard</a>
+      <a href="/services" class="nav-item">📋 Services</a>
+      <a href="/demo" class="nav-item active">🎬 Live Demo</a>
+      <a href="/logout" class="nav-item nav-logout">🚪 Sign Out</a>
+    </nav>
+      <div style="padding:0 0.75rem 1rem;margin-top:auto;border-top:1px solid var(--border);padding-top:1rem;">
+      <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark mode" style="width:100%;border-radius:10px;gap:.6rem;font-size:.85rem;font-weight:600;">
+        <span id="theme-icon">🌙</span> <span id="theme-label">Dark Mode</span>
+      </button>
+    </div>
+  </aside>
+  <main class="main-content demo-container">
+    <div class="page-header">
+      <div>
+        <h1>🎬 Live Demo — Passport Application</h1>
+        <p>End-to-end demonstration of VeriDocs AI's multi-agent pipeline</p>
+      </div>
+      <button onclick="resetDemo()" class="btn btn-outline btn-sm">🔄 Reset Demo</button>
+    </div>
+
+    <div class="demo-hero">
+      <h2>Passport Application Verification Demo</h2>
+      <p>Experience the full AI-powered document verification pipeline with a fictional applicant: <strong>Rajesh Kumar Sharma</strong>. The demo deliberately includes discrepancies to show the self-healing workflow.</p>
+    </div>
+
+    <div class="demo-steps">
+      <div class="demo-step">
+        <div class="step-num">1</div>
+        <div class="step-title">Setup Demo Application</div>
+        <div class="step-desc">Creates a fresh passport application and uploads synthetic sample documents</div>
+      </div>
+      <div class="demo-step">
+        <div class="step-num">2</div>
+        <div class="step-title">AI Detects Discrepancies</div>
+        <div class="step-desc">Multi-agent pipeline detects name mismatch and address gap issues</div>
+      </div>
+      <div class="demo-step">
+        <div class="step-num">3</div>
+        <div class="step-title">Self-Healing Resolution</div>
+        <div class="step-desc">Upload affidavit and rental agreement to resolve discrepancies, then revalidate</div>
+      </div>
+    </div>
+
+    <div class="scenario-card">
+      <h3>📋 Demo Scenario</h3>
+      <p style="margin:0.5rem 0;font-size:0.875rem;color:var(--text-secondary);">Fictional applicant: <strong>Rajesh Kumar Sharma</strong></p>
+      <strong style="font-size:0.875rem;">Initial Documents:</strong>
+      <div class="doc-list">
+        <div class="doc-item"><span class="doc-icon">🪪</span><strong>Aadhaar Card</strong> — Name: "Rajesh K. Sharma"</div>
+        <div class="doc-item"><span class="doc-icon">📋</span><strong>Birth Certificate</strong> — Name: "Rajesh Kumar Sharma"</div>
+        <div class="doc-item"><span class="doc-icon">🏠</span><strong>Electricity Bill</strong> — Address: Bengaluru</div>
+      </div>
+      <div class="discrepancy-preview">
+        <strong>⚠️ Deliberate Discrepancies:</strong>
+        <div style="margin-top:0.5rem;">1. <strong>Name Mismatch:</strong> "Rajesh K. Sharma" (Aadhaar) vs "Rajesh Kumar Sharma" (Birth Cert) — similarity score &lt; 0.90</div>
+        <div style="margin-top:0.25rem;">2. <strong>Address Gap:</strong> Historical address Delhi, current Bengaluru — gap of 289 days requires rental agreement proof</div>
+      </div>
+      <strong style="font-size:0.875rem;">Resolution Documents:</strong>
+      <div class="doc-list">
+        <div class="doc-item"><span class="doc-icon">📝</span><strong>Name Affidavit</strong> — Confirms both names refer to same person</div>
+        <div class="doc-item"><span class="doc-icon">🏠</span><strong>Rental Agreement</strong> — Proves address continuity from March 2024</div>
+      </div>
+    </div>
+
+    <div class="demo-action-panel">
+      <h3>🎮 Demo Controls</h3>
+      <div id="demo-current-status" class="demo-status">
+        <strong>Status:</strong> <span id="demo-status-text">Ready to start</span><br>
+        <span id="demo-app-id" style="font-size:0.8rem;color:var(--text-secondary);"></span>
+      </div>
+
+      <div class="action-grid">
+        <div class="action-btn" onclick="setupDemo()">
+          <div class="action-btn-icon">🚀</div>
+          <div class="action-btn-title">1. Setup Demo Application</div>
+          <div class="action-btn-desc">Create application and upload initial 3 documents</div>
+        </div>
+        <div class="action-btn" id="btn-run-verify" onclick="runVerification()" style="opacity:0.5;pointer-events:none;">
+          <div class="action-btn-icon">🔍</div>
+          <div class="action-btn-title">2. Run AI Verification</div>
+          <div class="action-btn-desc">Start the multi-agent pipeline</div>
+        </div>
+        <div class="action-btn" id="btn-upload-corrections" onclick="uploadCorrectionDocs()" style="opacity:0.5;pointer-events:none;">
+          <div class="action-btn-icon">📤</div>
+          <div class="action-btn-title">3. Upload Correction Docs</div>
+          <div class="action-btn-desc">Upload name affidavit and rental agreement</div>
+        </div>
+        <div class="action-btn" id="btn-revalidate" onclick="runRevalidation()" style="opacity:0.5;pointer-events:none;">
+          <div class="action-btn-icon">✅</div>
+          <div class="action-btn-title">4. Revalidate &amp; Complete</div>
+          <div class="action-btn-desc">Re-run verification and proceed to submission</div>
+        </div>
+      </div>
+
+      <div id="demo-log" style="display:none;"></div>
+      <div id="demo-next-action" style="margin-top:1rem;"></div>
+    </div>
+  </main>
+</div>
+<script>
+let demoAppId = null;
+
+function log(msg, type='info') {
+  const logEl = document.getElementById('demo-log');
+  logEl.style.display = 'block';
+  const time = new Date().toTimeString().substring(0,8);
+  const color = type === 'ok' ? '#4ade80' : type === 'error' ? '#f87171' : '#60a5fa';
+  logEl.innerHTML += `<div style="color:${color}">[${time}] ${msg}</div>`;
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function enableStep(id) {
+  const el = document.getElementById(id);
+  if (el) { el.style.opacity = '1'; el.style.pointerEvents = 'auto'; }
+}
+
+function setStatus(msg) {
+  document.getElementById('demo-status-text').textContent = msg;
+}
+
+async function setupDemo() {
+  setStatus('Setting up demo application…');
+  log('Creating demo passport application…');
+  const res = await fetch((window.APP_BASE||'') + '/api/demo/setup', { method: 'POST' });
+  const data = await res.json();
+  if (!data.application_id) { log('Setup failed: ' + JSON.stringify(data), 'error'); return; }
+  demoAppId = data.application_id;
+  document.getElementById('demo-app-id').textContent = `Application ID: ${demoAppId}`;
+  log(`Application #${demoAppId} created`, 'ok');
+  for (const docType of ['aadhaar_sample', 'birth_cert_sample', 'electricity_bill_sample']) {
+    log(`Uploading ${docType}…`);
+    const r = await fetch(`/api/demo/upload-sample/${docType}?app_id=${demoAppId}`, { method: 'POST' });
+    const d = await r.json();
+    if (d.document_id) log(`Uploaded ${docType} → doc #${d.document_id}`, 'ok');
+    else log(`Failed to upload ${docType}`, 'error');
+  }
+  setStatus('3 sample documents uploaded. Ready for AI verification.');
+  enableStep('btn-run-verify');
+  document.getElementById('demo-next-action').innerHTML =
+    `<a href="/application/${demoAppId}/verify?demo=1" class="btn btn-primary btn-sm">View in Verification Dashboard →</a>`;
+}
+
+async function runVerification() {
+  if (!demoAppId) { alert('Please run Setup first'); return; }
+  setStatus('Running AI verification pipeline…');
+  log('Starting multi-agent pipeline…', 'info');
+  const res = await fetch(`/api/applications/${demoAppId}/verify`, { method: 'POST' });
+  const data = await res.json();
+  log(`Pipeline result: ${data.status}`, data.status === 'awaiting_corrections' ? 'ok' : 'info');
+  if (data.status === 'awaiting_corrections') {
+    const count = data.discrepancies ? data.discrepancies.length : '?';
+    log(`Discrepancies detected: ${count}`, 'ok');
+    setStatus('Discrepancies detected! Upload correction documents.');
+    enableStep('btn-upload-corrections');
+    document.getElementById('demo-next-action').innerHTML =
+      `<a href="/application/${demoAppId}/corrections" class="btn btn-warning btn-sm">View Corrections →</a>`;
+  } else {
+    setStatus('Verification complete: ' + data.status);
+    document.getElementById('demo-next-action').innerHTML =
+      `<a href="/application/${demoAppId}/tracking" class="btn btn-primary btn-sm">View Tracking →</a>`;
+  }
+}
+
+async function uploadCorrectionDocs() {
+  if (!demoAppId) { alert('Please run Setup first'); return; }
+  setStatus('Uploading correction documents…');
+  for (const docType of ['name_affidavit_sample', 'rental_agreement_sample']) {
+    log(`Uploading ${docType}…`);
+    const r = await fetch(`/api/demo/upload-sample/${docType}?app_id=${demoAppId}`, { method: 'POST' });
+    const d = await r.json();
+    if (d.document_id) log(`Uploaded ${docType}`, 'ok');
+    else log(`Failed ${docType}`, 'error');
+  }
+  setStatus('Correction documents uploaded. Ready to revalidate.');
+  enableStep('btn-revalidate');
+}
+
+async function runRevalidation() {
+  if (!demoAppId) return;
+  setStatus('Running revalidation…');
+  log('Re-running cross-document verification…');
+  const discRes = await fetch(`/api/applications/${demoAppId}/discrepancies`);
+  const discData = await discRes.json();
+  const openIds = (discData.discrepancies||[]).filter(d=>d.status==='open').map(d=>d.id);
+  const res = await fetch(`/api/applications/${demoAppId}/revalidate`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({discrepancy_ids: openIds})
+  });
+  const data = await res.json();
+  log(`Revalidation result: ${data.status}`, 'ok');
+  if (data.status === 'ready_for_review') {
+    setStatus('All discrepancies resolved! Application ready for review.');
+    log('Pipeline complete — proceeding to autofill & submission', 'ok');
+    document.getElementById('demo-next-action').innerHTML = `
+      <div style="display:flex;gap:0.75rem;flex-wrap:wrap;">
+        <a href="/application/${demoAppId}/autofill" class="btn btn-primary btn-sm">Review Autofilled Form →</a>
+        <a href="/application/${demoAppId}/tracking" class="btn btn-outline btn-sm">View Timeline</a>
+      </div>`;
+  } else {
+    setStatus('Some discrepancies remain. Check corrections page.');
+    document.getElementById('demo-next-action').innerHTML =
+      `<a href="/application/${demoAppId}/corrections" class="btn btn-warning btn-sm">View Remaining Issues →</a>`;
+  }
+}
+
+async function resetDemo() {
+  if (!confirm('Reset the demo? This will clear the current demo application.')) return;
+  await fetch((window.APP_BASE||'') + '/api/demo/reset', { method: 'POST' });
+  demoAppId = null;
+  setStatus('Demo reset. Ready to start.');
+  document.getElementById('demo-log').innerHTML = '';
+  document.getElementById('demo-app-id').textContent = '';
+  document.getElementById('demo-next-action').innerHTML = '';
+  ['btn-run-verify','btn-upload-corrections','btn-revalidate'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.style.opacity = '0.5'; el.style.pointerEvents = 'none'; }
+  });
+}
+</script>
+<script src="{{ url_for('static', filename='js/premium.js') }}"></script>
+<script>
+/* VeriDocs AI — Theme Toggle */
+(function(){
+  if (localStorage.getItem('vd-theme') === 'light') document.body.classList.add('light-mode');
+})();
+function updateToggleUI() {
+  var isLight = document.body.classList.contains('light-mode');
+  var icon  = document.getElementById('theme-icon');
+  var label = document.getElementById('theme-label');
+  if (icon)  icon.textContent  = isLight ? '☀️' : '🌙';
+  if (label) label.textContent = isLight ? 'Light Mode' : 'Dark Mode';
+}
+function toggleTheme() {
+  document.body.classList.toggle('light-mode');
+  localStorage.setItem('vd-theme', document.body.classList.contains('light-mode') ? 'light' : 'dark');
+  updateToggleUI();
+}
+document.addEventListener('DOMContentLoaded', updateToggleUI);
+</script>
+</body>
+</html>
